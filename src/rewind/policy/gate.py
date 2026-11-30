@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Protocol
 from rewind.models import ToolResult
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from rewind.models import ToolCall, ToolSpec
     from rewind.policy.policy import Decision, Policy
     from rewind.tools.registry import ToolRegistry
@@ -33,11 +35,17 @@ class Approver(Protocol):
 
 @dataclass(frozen=True)
 class GateRecord:
-    """What happened to one tool call at the gate (kept for the recorder in M3)."""
+    """What happened to one tool call at the gate.
+
+    ``outcome`` is ``ran``, ``denied``, ``declined`` or ``no_approver``. ``approval`` says
+    how an ``ask`` was settled: ``yes``, ``no``, ``always``, ``remembered`` (an earlier
+    "always"), or ``None`` when no approval was needed or possible.
+    """
 
     call: ToolCall
     decision: Decision
-    outcome: str  # "ran", "denied", "declined", "no_approver"
+    outcome: str
+    approval: str | None = None
 
 
 def _approval_key(call: ToolCall) -> tuple[str, str]:
@@ -52,16 +60,23 @@ class GuardedTools:
     """A tool executor that checks every call against a :class:`Policy` first.
 
     Denied and declined calls return error results that tell the model what happened,
-    so it can change approach instead of retrying blindly.
+    so it can change approach instead of retrying blindly. Every decision is kept in
+    :attr:`records` and passed to :attr:`listener` (the recorder uses this).
     """
 
     def __init__(
-        self, registry: ToolRegistry, policy: Policy, approver: Approver | None = None
+        self,
+        registry: ToolRegistry,
+        policy: Policy,
+        approver: Approver | None = None,
+        *,
+        listener: Callable[[GateRecord], None] | None = None,
     ) -> None:
         """Guard ``registry`` with ``policy``; ``approver=None`` means non-interactive."""
         self.registry = registry
         self.policy = policy
         self.approver = approver
+        self.listener = listener
         self.records: list[GateRecord] = []
         self._always: set[tuple[str, str]] = set()
         self._ask_lock = asyncio.Lock()  # one approval prompt at a time
@@ -70,45 +85,50 @@ class GuardedTools:
         """The specs of the wrapped tools."""
         return self.registry.specs()
 
-    def _blocked(self, call: ToolCall, decision: Decision, outcome: str, text: str) -> ToolResult:
-        self.records.append(GateRecord(call, decision, outcome))
-        return ToolResult(tool_call_id=call.id, content=text, is_error=True)
+    def _record(self, record: GateRecord) -> None:
+        self.records.append(record)
+        if self.listener is not None:
+            self.listener(record)
+
+    def _blocked(self, record: GateRecord, text: str) -> ToolResult:
+        self._record(record)
+        return ToolResult(tool_call_id=record.call.id, content=text, is_error=True)
 
     async def execute(self, call: ToolCall) -> ToolResult:
         """Check ``call`` against the policy, ask if needed, then run it."""
         decision = self.policy.decide(call)
         if decision.action == "deny":
             return self._blocked(
-                call,
-                decision,
-                "denied",
+                GateRecord(call, decision, "denied"),
                 f"Blocked by policy: {decision.reason}. Do not retry this call; "
                 "find another way or explain to the user what you need.",
             )
-        if decision.action == "ask" and not await self._approved(call, decision):
-            if self.approver is None:
+        approval: str | None = None
+        if decision.action == "ask":
+            approval = await self._approval(call, decision)
+            if approval is None:
                 return self._blocked(
-                    call,
-                    decision,
-                    "no_approver",
+                    GateRecord(call, decision, "no_approver"),
                     f"Not run: {decision.reason}, and no one is available to approve it.",
                 )
-            return self._blocked(
-                call, decision, "declined", "The user declined this tool call. Do not retry it."
-            )
-        self.records.append(GateRecord(call, decision, "ran"))
+            if approval == Approval.NO:
+                return self._blocked(
+                    GateRecord(call, decision, "declined", approval),
+                    "The user declined this tool call. Do not retry it.",
+                )
+        self._record(GateRecord(call, decision, "ran", approval))
         return await self.registry.execute(call)
 
-    async def _approved(self, call: ToolCall, decision: Decision) -> bool:
+    async def _approval(self, call: ToolCall, decision: Decision) -> str | None:
         key = _approval_key(call)
         if key in self._always:
-            return True
+            return "remembered"
         if self.approver is None:
-            return False
+            return None
         async with self._ask_lock:
             if key in self._always:  # approved while we were waiting
-                return True
+                return "remembered"
             answer = await self.approver.ask(call, decision)
         if answer is Approval.ALWAYS:
             self._always.add(key)
-        return answer is not Approval.NO
+        return answer.value

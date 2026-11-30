@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ V1_COMMANDS = ["run", "runs", "show", "replay", "fork", "diff", "eval", "export"
 
 
 def test_stub_list_matches_spec() -> None:
-    assert ["run", *STUB_COMMANDS] == V1_COMMANDS
+    assert {"run", "runs", "show", "export", *STUB_COMMANDS} == set(V1_COMMANDS)
 
 
 def test_help_lists_all_commands() -> None:
@@ -232,3 +233,78 @@ def test_bad_policy_file_exit_2(tmp_path: Path) -> None:
     result = runner.invoke(app, ["run", "hi", "--policy", str(bad)])
     assert result.exit_code == 2
     assert "not valid YAML" in result.output
+
+
+def test_run_is_recorded_and_can_be_listed_shown_exported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    provider = FakeProvider(
+        [
+            tool_response(ToolCall(id="a", name="calculator", arguments={"expression": "6*7"})),
+            text_response("The answer is 42."),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    result = runner.invoke(app, ["run", "what is 6*7?"])
+    assert result.exit_code == 0, result.output
+    assert "Recorded as " in result.output
+    run_id = result.output.split("Recorded as ")[1].split()[0]
+
+    listed = runner.invoke(app, ["runs"])
+    assert listed.exit_code == 0
+    assert run_id in listed.output
+    assert "completed" in listed.output
+
+    shown = runner.invoke(app, ["show", "last"])
+    assert shown.exit_code == 0, shown.output
+    assert f"Run {run_id}" in shown.output
+    assert "Step 1" in shown.output
+    assert "→ calculator" in shown.output
+    assert "← 42" in shown.output
+    assert "The answer is 42." in shown.output
+
+    one_step = runner.invoke(app, ["show", run_id[-6:], "--step", "1"])
+    assert "request: 1 messages" in one_step.output
+    assert "Step 2" not in one_step.output
+
+    out = tmp_path / "run.jsonl"
+    exported = runner.invoke(app, ["export", run_id, "-o", str(out)])
+    assert exported.exit_code == 0
+    lines = out.read_text().splitlines()
+    assert json.loads(lines[0])["type"] == "run.start"
+    assert json.loads(lines[-1])["type"] == "run.end"
+    to_stdout = runner.invoke(app, ["export", run_id])
+    assert to_stdout.output.count("\n") == len(lines)
+
+
+def test_show_marks_blocked_tools_and_missing_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = FakeProvider(
+        [
+            tool_response(ToolCall(id="p", name="run_shell", arguments={"command": "git push"})),
+            text_response("could not push"),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    monkeypatch.setattr(cli, "_make_approver", lambda: None)
+    runner.invoke(app, ["run", "push it", "--repo", str(DEMO_REPO)])
+    shown = runner.invoke(app, ["show", "last"])
+    assert "policy deny → denied" in shown.output
+    assert "git push" in shown.output
+    missing = runner.invoke(app, ["show", "last", "--step", "9"])
+    assert "has no step 9" in missing.output
+
+
+def test_no_record_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_fake(monkeypatch, FakeProvider([text_response("hi")]))
+    result = runner.invoke(app, ["run", "hi", "--no-record"])
+    assert result.exit_code == 0
+    assert "Recorded as" not in result.output
+    assert "No runs recorded yet" in runner.invoke(app, ["runs"]).output
+
+
+@pytest.mark.parametrize(
+    "command", [["show", "nope"], ["export", "nope"], ["export", "last", "--format", "otlp"]]
+)
+def test_run_lookup_errors_exit_2(command: list[str]) -> None:
+    result = runner.invoke(app, command)
+    assert result.exit_code == 2

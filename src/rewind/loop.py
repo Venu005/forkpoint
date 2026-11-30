@@ -102,6 +102,21 @@ class _RunState:
     last_text: str = ""
 
 
+def check_config(config: RunConfig, pricing: Mapping[str, ModelPrice] | None = None) -> None:
+    """Fail fast on settings that can't work.
+
+    Raises:
+        UnknownModelError: The model string can't be routed.
+        ValueError: ``max_cost_usd`` is set but the model has no known price.
+    """
+    qualified_model = parse_model(config.model).qualified
+    if config.max_cost_usd is not None and cost_usd(Usage(), qualified_model, pricing) is None:
+        raise ValueError(
+            f"max_cost_usd is set but there is no price for {qualified_model}; "
+            "add one under [pricing] in config.toml"
+        )
+
+
 async def run_agent(
     task: str,
     config: RunConfig,
@@ -119,12 +134,8 @@ async def run_agent(
     Raises:
         ValueError: ``max_cost_usd`` is set but the model has no known price.
     """
+    check_config(config, pricing)
     qualified_model = parse_model(config.model).qualified
-    if config.max_cost_usd is not None and cost_usd(Usage(), qualified_model, pricing) is None:
-        raise ValueError(
-            f"max_cost_usd is set but there is no price for {qualified_model}; "
-            "add one under [pricing] in config.toml"
-        )
     state = _RunState(messages=[Message.user(task)])
 
     def finish(stop: StopReason, error: str | None = None) -> RunResult:

@@ -2,15 +2,18 @@
 
 The full design is in [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md). This file tracks what actually exists in the code.
 
-## Today (M2)
+## Today (M3)
 
 ```
 rewind run "task" --repo X
    │  prepare_workspace(X, workdir|docker|none) ──▶ Workspace (copy of X)
    ▼
-loop.run_agent ──▶ Provider.complete ──▶ Anthropic / OpenAI / Ollama
+run_recorded ──▶ Recorder ──▶ RunStore (runs.db + runs/<id>.jsonl)
+   │                ▲  wraps provider + tools, listens to the gate
+   ▼                │
+loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶ Anthropic / OpenAI / Ollama
    │
-   └──▶ GuardedTools.execute ──▶ Policy.decide ──▶ allow / ask (Approver) / deny
+   └──▶ RecordingTools ──▶ GuardedTools.execute ──▶ Policy.decide ──▶ allow / ask (Approver) / deny
                                        │
                                        └──▶ ToolRegistry.execute ──▶ workspace tools ──▶ LocalShell | DockerShell
 ```
@@ -31,6 +34,11 @@ loop.run_agent ──▶ Provider.complete ──▶ Anthropic / OpenAI / Ollama
 | `rewind.sandbox.shell` | `LocalShell` (minimal env, process-group kill) and `DockerShell` (no network, dropped caps, limits) |
 | `rewind.policy` | `Policy` (YAML rules, `default_policy.yaml`), `GuardedTools` gate, `Approver` protocol |
 | `rewind.prompts` | Versioned system prompts (`coding_v1.md`) |
+| `rewind.record.events` | `Event`, `EventType`, `canonical_json()`, `content_hash()` |
+| `rewind.record.redact` | `Redactor`: known secret values + credential patterns → `[REDACTED]` |
+| `rewind.record.store` | `RunStore`: SQLite summaries + JSONL event logs; id lookup by prefix/suffix/`last` |
+| `rewind.record.recorder` | `Recorder`, `RecordingProvider`, `RecordingTools`, `run_recorded()` |
+| `rewind.record.view` | Rich rendering for `rewind runs` / `rewind show` |
 | `rewind.errors` | `RewindError` hierarchy: `ConfigError`, `ProviderError`, `UnknownModelError` |
 | `rewind.cli` | Typer app; `run` works, other commands are stubs naming their milestone |
 | `rewind.config` | `Settings` from env vars > `$REWIND_HOME/config.toml` > defaults |
@@ -41,6 +49,7 @@ loop.run_agent ──▶ Provider.complete ──▶ Anthropic / OpenAI / Ollama
 - Tool specs are sorted by name so requests stay byte-stable for prompt caching.
 - Guardrails are code, not prompt text: paths are confined in `Workspace.resolve()`, every call passes the policy gate, and budgets are enforced by the loop.
 - The sandbox is the security boundary. The shell allow/deny lists split commands on `; && || |` and look inside `sh -c`, but they are a guardrail against mistakes, not protection from a determined attacker. Use `--sandbox docker` for untrusted tasks.
+- Recording is a wrapper, not a loop feature: the loop has no idea it is being recorded. The trace format is in [docs/trace-format.md](docs/trace-format.md).
 - Shell commands get a minimal environment: API keys and cloud credentials are never visible to them.
 
 ## Planned layers

@@ -133,3 +133,23 @@ async def test_always_given_while_others_wait_skips_their_prompt() -> None:
     results = await asyncio.gather(*(guarded.execute(c("risky", n=i)) for i in range(3)))
     assert all(not r.is_error for r in results)
     assert len(approver.asked) == 1
+
+
+async def test_listener_sees_every_decision_with_approval_detail() -> None:
+    seen: list[tuple[str, str, str | None]] = []
+    guarded = GuardedTools(
+        ToolRegistry([safe, banned, risky]),
+        POLICY,
+        ScriptedApprover(Approval.ALWAYS),
+        listener=lambda r: seen.append((r.call.name, r.outcome, r.approval)),
+    )
+    await guarded.execute(c("safe"))
+    await guarded.execute(c("banned"))
+    await guarded.execute(c("risky", n=1))
+    await guarded.execute(c("risky", n=2))
+    assert seen == [
+        ("safe", "ran", None),
+        ("banned", "denied", None),
+        ("risky", "ran", "always"),
+        ("risky", "ran", "remembered"),
+    ]

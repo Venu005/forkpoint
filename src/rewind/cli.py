@@ -16,11 +16,15 @@ from rich.panel import Panel
 from rewind import __version__
 from rewind.config import Settings, load_settings
 from rewind.errors import ConfigError, RewindError, UnknownModelError
-from rewind.loop import LoopObserver, RunConfig, run_agent
+from rewind.loop import LoopObserver, RunConfig, check_config, run_agent
 from rewind.models import Effort, StopReason
 from rewind.policy import Approval, Approver, GuardedTools, Policy
 from rewind.prompts import load_prompt
 from rewind.providers import create_provider, parse_model
+from rewind.record.recorder import run_recorded
+from rewind.record.redact import Redactor
+from rewind.record.store import RunNotFoundError, RunStore
+from rewind.record.view import render_run, runs_table
 from rewind.sandbox.shell import DEFAULT_IMAGE, DockerShell, LocalShell, SandboxError
 from rewind.sandbox.workspace import SandboxMode, Workspace, prepare_workspace
 from rewind.tools import ToolRegistry
@@ -36,13 +40,10 @@ if TYPE_CHECKING:
 
 # command name -> (help text, milestone that implements it)
 STUB_COMMANDS: dict[str, tuple[str, str]] = {
-    "runs": ("List recorded runs.", "M3"),
-    "show": ("Show a run step by step.", "M3"),
     "replay": ("Replay a recorded run exactly, with no LLM calls.", "M4"),
     "fork": ("Re-run a recorded run from step N with changes.", "M4"),
     "diff": ("Compare two runs and show where they diverge.", "M4"),
     "eval": ("Run an eval suite and report pass rates.", "M6"),
-    "export": ("Export a run as JSONL or OTLP.", "M3"),
     "mcp": ("Serve recorded runs over MCP.", "M7"),
     "ui": ("Open the web trace viewer.", "M8"),
 }
@@ -143,6 +144,13 @@ def _choice(value: str | None, allowed: tuple[str, ...], option: str) -> str | N
     raise ValueError(f"{option} must be one of {', '.join(allowed)}, not {value!r}")
 
 
+def _redactor(settings: Settings) -> Redactor:
+    keys = [
+        k.get_secret_value() for k in (settings.anthropic_api_key, settings.openai_api_key) if k
+    ]
+    return Redactor.from_environment(extra=keys)
+
+
 async def _run_in_workspace(
     task: str,
     config: RunConfig,
@@ -151,7 +159,10 @@ async def _run_in_workspace(
     workspace: Workspace | None,
     sandbox: str,
     docker_image: str,
-) -> RunResult:
+    *,
+    record: bool,
+    repo_path: str | None,
+) -> tuple[str | None, RunResult]:
     provider = create_provider(parse_model(config.model), settings)
     async with contextlib.AsyncExitStack() as stack:
         if workspace is None:
@@ -166,8 +177,25 @@ async def _run_in_workspace(
                 shell = LocalShell(workspace.root)
             registry = ToolRegistry(workspace_tools(workspace, shell))
         tools = GuardedTools(registry, policy, _make_approver())
-        return await run_agent(
-            task, config, provider, tools, pricing=settings.pricing, observer=_ConsoleObserver()
+        if not record:
+            result = await run_agent(
+                task, config, provider, tools, pricing=settings.pricing, observer=_ConsoleObserver()
+            )
+            return None, result
+        return await run_recorded(
+            task,
+            config,
+            provider,
+            tools,
+            store=RunStore(settings.home),
+            redactor=_redactor(settings),
+            gate=tools,
+            policy=policy,
+            pricing=settings.pricing,
+            observer=_ConsoleObserver(),
+            repo=repo_path,
+            sandbox=sandbox if workspace else None,
+            workspace=str(workspace.root) if workspace else None,
         )
 
 
@@ -200,6 +228,9 @@ def run(
     ] = "high",
     system: Annotated[str | None, typer.Option(help="Override the system prompt.")] = None,
     docker_image: Annotated[str, typer.Option(help="Image for --sandbox docker.")] = DEFAULT_IMAGE,
+    record: Annotated[
+        bool, typer.Option("--record/--no-record", help="Save the run for show/replay.")
+    ] = True,
 ) -> None:
     """Run an agent on a task. With --repo it can read, edit and test that project."""
     settings: Settings = ctx.obj
@@ -217,7 +248,7 @@ def run(
             system=system if system is not None else (load_prompt("coding_v1") if repo else None),
             effort=effort_level,
         )
-        parse_model(config.model)
+        check_config(config, settings.pricing)
         workspace = (
             prepare_workspace(repo, sandbox_mode, settings.home / "sandboxes") if repo else None
         )
@@ -230,8 +261,18 @@ def run(
         console.print(f"[dim]Working in {where}: {workspace.root}[/dim]", highlight=False)
 
     try:
-        result = asyncio.run(
-            _run_in_workspace(task, config, settings, policy, workspace, sandbox_mode, docker_image)
+        run_id, result = asyncio.run(
+            _run_in_workspace(
+                task,
+                config,
+                settings,
+                policy,
+                workspace,
+                sandbox_mode,
+                docker_image,
+                record=record,
+                repo_path=str(repo.resolve()) if repo else None,
+            )
         )
     except (SandboxError, RewindError, ValueError) as exc:
         err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
@@ -247,8 +288,71 @@ def run(
             f"[dim]Changes are in {workspace.root}; your original repo was not modified.[/dim]",
             highlight=False,
         )
+    if run_id:
+        console.print(f"[dim]Recorded as {run_id} · rewind show {run_id}[/dim]", highlight=False)
     if result.stop_reason is not StopReason.COMPLETED:
         raise typer.Exit(code=1)
+
+
+@app.command()
+def runs(
+    ctx: typer.Context,
+    status: Annotated[str | None, typer.Option(help="Only runs with this status.")] = None,
+    model: Annotated[str | None, typer.Option(help="Only models containing this text.")] = None,
+    limit: Annotated[int, typer.Option(min=1, help="How many runs to show.")] = 20,
+) -> None:
+    """List recorded runs, newest first."""
+    found = RunStore(ctx.obj.home).list_runs(status=status, model=model, limit=limit)
+    if not found:
+        console.print('No runs recorded yet. Try `rewind run "..."`.')
+        return
+    console.print(runs_table(found))
+
+
+@app.command()
+def show(
+    ctx: typer.Context,
+    run_ref: Annotated[
+        str, typer.Argument(metavar="RUN", help="Run id, unique prefix, or 'last'.")
+    ],
+    step: Annotated[int | None, typer.Option(min=1, help="Show one step in full.")] = None,
+) -> None:
+    """Show a recorded run step by step."""
+    store = RunStore(ctx.obj.home)
+    try:
+        summary = store.get_run(run_ref)
+        events = store.read_events(summary.id)
+    except RunNotFoundError as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+    render_run(console, summary, events, step=step)
+
+
+@app.command()
+def export(
+    ctx: typer.Context,
+    run_ref: Annotated[
+        str, typer.Argument(metavar="RUN", help="Run id, unique prefix, or 'last'.")
+    ],
+    fmt: Annotated[str, typer.Option("--format", help="jsonl (otlp arrives in M7).")] = "jsonl",
+    output: Annotated[Path | None, typer.Option("--output", "-o", help="File to write.")] = None,
+) -> None:
+    """Export a run's event log."""
+    if fmt != "jsonl":
+        err_console.print(f"[red]Error:[/red] format {fmt!r} is not supported yet (only jsonl).")
+        raise typer.Exit(code=2)
+    store = RunStore(ctx.obj.home)
+    try:
+        path = store.events_path(store.resolve_id(run_ref))
+    except RunNotFoundError as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+    text = path.read_text(encoding="utf-8")
+    if output is None:
+        sys.stdout.write(text)
+    else:
+        output.write_text(text, encoding="utf-8")
+        console.print(f"Wrote {len(text.splitlines())} events to {output}", highlight=False)
 
 
 def _make_stub(name: str, milestone: str) -> Callable[[], None]:

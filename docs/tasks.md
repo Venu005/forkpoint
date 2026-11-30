@@ -81,15 +81,16 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M3: Recorder + run store
 **Goal:** every run is fully recorded and searchable.
 
-- [ ] **M3.1** `Event` model + all event types from spec §5.1; `seq` and `parent_seq` numbering.
-- [ ] **M3.2** `record/recorder.py`: wrap the provider and tool executor (decorator pattern) so the loop doesn't know about recording; emit events for policy decisions, approvals, retries and errors too.
-- [ ] **M3.3** `record/store.py`: SQLite schema (`runs`, `events` index) + JSONL writer per run; write as you go, so a crash still leaves a usable partial log.
-- [ ] **M3.4** `record/redact.py`: remove API keys, configured secret env values, and common token patterns before writing. Tests with fake secrets.
-- [ ] **M3.5** `rewind runs`: table of recent runs (id, task, model, status, steps, cost, duration); filters `--status`, `--model`, `--limit`.
-- [ ] **M3.6** `rewind show <id> [--step N]`: readable step-by-step view using `rich`.
-- [ ] **M3.7** `rewind export <id> --format jsonl`.
+- [x] **M3.1** `Event` model + all event types from spec §5.1; `seq` and `parent_seq` numbering.
+- [x] **M3.2** `record/recorder.py`: wrap the provider and tool executor (decorator pattern) so the loop doesn't know about recording; emit events for policy decisions, approvals and errors too. (Individual retries happen inside the official SDKs and aren't exposed; the final failure is recorded.)
+- [x] **M3.3** `record/store.py`: SQLite `runs` table + JSONL writer per run (the JSONL file is the source of truth; an events index can be added when search needs it in M7); write as you go, so a crash still leaves a usable partial log.
+- [x] **M3.4** `record/redact.py`: remove API keys, configured secret env values, and common token patterns before writing. Tests with fake secrets.
+- [x] **M3.5** `rewind runs`: table of recent runs (id, task, model, status, steps, cost, duration); filters `--status`, `--model`, `--limit`.
+- [x] **M3.6** `rewind show <id> [--step N]`: readable step-by-step view using `rich`.
+- [x] **M3.7** `rewind export <id> --format jsonl`.
 
 **Done when:** after any `rewind run`, `rewind runs` lists it and `rewind show` explains every step, including blocked tools.
+**Status:** done. Format documented in [trace-format.md](trace-format.md).
 **You learn:** event sourcing, and designing a trace format.
 
 ---

@@ -1,0 +1,318 @@
+"""Turns a live run into an event log, without the agent loop knowing.
+
+The recorder wraps the provider and the tool executor (decorator pattern) and listens to
+the policy gate. Each event is redacted, then appended to the run's log immediately.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import TYPE_CHECKING, Any
+
+from rewind import __version__
+from rewind.errors import ProviderError
+from rewind.loop import check_config, run_agent
+from rewind.record.events import Event, EventType, content_hash
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from rewind.loop import LoopObserver, RunConfig, ToolExecutor
+    from rewind.models import (
+        GenerationConfig,
+        Message,
+        ProviderResponse,
+        RunResult,
+        ToolCall,
+        ToolResult,
+        ToolSpec,
+    )
+    from rewind.policy.gate import GateRecord, GuardedTools
+    from rewind.policy.policy import Policy
+    from rewind.providers.base import Provider
+    from rewind.providers.pricing import ModelPrice
+    from rewind.record.redact import Redactor
+    from rewind.record.store import RunStore
+
+
+def _elapsed_ms(start: float) -> int:
+    return round((time.monotonic() - start) * 1000)
+
+
+class Recorder:
+    """Writes the events of one run to a :class:`RunStore`."""
+
+    def __init__(self, store: RunStore, run_id: str, redactor: Redactor) -> None:
+        """Record into ``run_id`` (already created in ``store``)."""
+        self.store = store
+        self.run_id = run_id
+        self.redactor = redactor
+        self.step = 0
+        self._seq = 0
+        self._started = time.monotonic()
+        self._last_request_seq: int | None = None
+        self._last_response_seq: int | None = None
+        self._call_seqs: dict[str, int] = {}
+        self._sent_messages = 0
+        self._tools_hash: str | None = None
+
+    def emit(self, type_: EventType, payload: dict[str, Any], parent: int | None = None) -> int:
+        """Redact ``payload``, append the event, and return its ``seq``."""
+        self._seq += 1
+        event = Event(
+            run_id=self.run_id,
+            seq=self._seq,
+            step=self.step,
+            type=type_,
+            parent_seq=parent,
+            payload=self.redactor.redact(payload),
+        )
+        self.store.append_event(event)
+        return self._seq
+
+    # -- lifecycle ---------------------------------------------------------------
+
+    def start(
+        self, *, task: str, config: RunConfig, policy: Policy | None, extra: Mapping[str, Any]
+    ) -> None:
+        """Write ``run.start`` with everything needed to understand or re-run the run."""
+        self.emit(
+            EventType.RUN_START,
+            {
+                "task": task,
+                "config": config.model_dump(mode="json"),
+                "policy": policy.model_dump(mode="json") if policy else None,
+                "rewind_version": __version__,
+                **extra,
+            },
+        )
+
+    def finish(self, result: RunResult) -> None:
+        """Write ``run.end`` and the final summary row."""
+        duration = time.monotonic() - self._started
+        self.emit(
+            EventType.RUN_END,
+            {
+                "stop_reason": result.stop_reason.value,
+                "final_text": result.final_text,
+                "steps": result.steps,
+                "usage": result.usage.model_dump(mode="json"),
+                "cost_usd": result.cost_usd,
+                "error": result.error,
+                "duration_s": round(duration, 3),
+            },
+        )
+        self.store.finish_run(
+            self.run_id,
+            status=result.stop_reason.value,
+            steps=result.steps,
+            total_tokens=result.usage.total_tokens,
+            cost_usd=result.cost_usd,
+            duration_s=duration,
+            error=self.redactor.redact_text(result.error) if result.error else None,
+        )
+
+    def crash(self, exc: BaseException) -> None:
+        """Record an unexpected exception (a bug, Ctrl-C, ...) and mark the run crashed."""
+        message = self.redactor.redact_text(f"{type(exc).__name__}: {exc}")
+        self.emit(EventType.ERROR, {"message": message, "fatal": True})
+        duration = time.monotonic() - self._started
+        self.emit(EventType.RUN_END, {"stop_reason": "crashed", "error": message})
+        self.store.finish_run(
+            self.run_id,
+            status="crashed",
+            steps=self.step,
+            total_tokens=0,
+            cost_usd=None,
+            duration_s=duration,
+            error=message,
+        )
+
+    # -- provider side -----------------------------------------------------------
+
+    def wrap_provider(self, provider: Provider) -> RecordingProvider:
+        """A provider that records every request and response."""
+        return RecordingProvider(provider, self)
+
+    def before_request(
+        self, messages: Sequence[Message], tools: Sequence[ToolSpec], config: GenerationConfig
+    ) -> int:
+        """Write ``llm.request``: new messages only, tools when they change, and a hash."""
+        self.step += 1
+        all_messages = self.redactor.redact([m.model_dump(mode="json") for m in messages])
+        tool_specs = [t.model_dump(mode="json") for t in tools]
+        generation = config.model_dump(mode="json")
+        tools_hash = content_hash(tool_specs)
+        payload: dict[str, Any] = {
+            "request_hash": content_hash(
+                {"messages": all_messages, "tools": tool_specs, "config": generation}
+            ),
+            "message_count": len(messages),
+            "new_messages": all_messages[self._sent_messages :],
+            "tools_hash": tools_hash,
+            "config": generation,
+        }
+        if tools_hash != self._tools_hash:
+            payload["tools"] = tool_specs
+            self._tools_hash = tools_hash
+        self._sent_messages = len(messages)
+        self._last_request_seq = self.emit(EventType.LLM_REQUEST, payload)
+        return self._last_request_seq
+
+    def after_response(self, response: ProviderResponse, request_seq: int, started: float) -> None:
+        """Write ``llm.response``."""
+        self._last_response_seq = self.emit(
+            EventType.LLM_RESPONSE,
+            {"response": response.model_dump(mode="json"), "duration_ms": _elapsed_ms(started)},
+            parent=request_seq,
+        )
+
+    def on_provider_error(self, exc: ProviderError, request_seq: int) -> None:
+        """Write an ``error`` event for a failed model call."""
+        self.emit(
+            EventType.ERROR,
+            {
+                "message": str(exc),
+                "provider": exc.provider,
+                "retryable": exc.retryable,
+                "status_code": exc.status_code,
+                "fatal": False,
+            },
+            parent=request_seq,
+        )
+
+    # -- tool side ---------------------------------------------------------------
+
+    def wrap_tools(self, tools: ToolExecutor) -> RecordingTools:
+        """A tool executor that records every call and result."""
+        return RecordingTools(tools, self)
+
+    def on_tool_call(self, call: ToolCall) -> int:
+        """Write ``tool.call``, linked to the response that requested it."""
+        seq = self.emit(
+            EventType.TOOL_CALL,
+            {"call": call.model_dump(mode="json")},
+            parent=self._last_response_seq,
+        )
+        self._call_seqs[call.id] = seq
+        return seq
+
+    def on_tool_result(self, result: ToolResult, call_seq: int, started: float) -> None:
+        """Write ``tool.result``, linked to its call."""
+        self.emit(
+            EventType.TOOL_RESULT,
+            {"result": result.model_dump(mode="json"), "duration_ms": _elapsed_ms(started)},
+            parent=call_seq,
+        )
+
+    def on_gate_record(self, record: GateRecord) -> None:
+        """Write ``policy.decision`` (use as the gate's ``listener``)."""
+        self.emit(
+            EventType.POLICY_DECISION,
+            {
+                "tool_call_id": record.call.id,
+                "tool": record.call.name,
+                "action": record.decision.action,
+                "reason": record.decision.reason,
+                "outcome": record.outcome,
+                "approval": record.approval,
+            },
+            parent=self._call_seqs.get(record.call.id),
+        )
+
+
+class RecordingProvider:
+    """Provider wrapper that reports to a :class:`Recorder`."""
+
+    def __init__(self, inner: Provider, recorder: Recorder) -> None:
+        """Wrap ``inner``."""
+        self.inner = inner
+        self.recorder = recorder
+        self.name = inner.name
+
+    async def complete(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        config: GenerationConfig,
+    ) -> ProviderResponse:
+        """Record the request, call the real provider, record the outcome."""
+        request_seq = self.recorder.before_request(messages, tools, config)
+        started = time.monotonic()
+        try:
+            response = await self.inner.complete(messages, tools, config)
+        except ProviderError as exc:
+            self.recorder.on_provider_error(exc, request_seq)
+            raise
+        self.recorder.after_response(response, request_seq, started)
+        return response
+
+
+class RecordingTools:
+    """Tool executor wrapper that reports to a :class:`Recorder`."""
+
+    def __init__(self, inner: ToolExecutor, recorder: Recorder) -> None:
+        """Wrap ``inner``."""
+        self.inner = inner
+        self.recorder = recorder
+
+    def specs(self) -> list[ToolSpec]:
+        """The wrapped executor's specs."""
+        return self.inner.specs()
+
+    async def execute(self, call: ToolCall) -> ToolResult:
+        """Record the call, run it, record the result."""
+        call_seq = self.recorder.on_tool_call(call)
+        started = time.monotonic()
+        result = await self.inner.execute(call)
+        self.recorder.on_tool_result(result, call_seq, started)
+        return result
+
+
+async def run_recorded(
+    task: str,
+    config: RunConfig,
+    provider: Provider,
+    tools: ToolExecutor,
+    *,
+    store: RunStore,
+    redactor: Redactor,
+    gate: GuardedTools | None = None,
+    policy: Policy | None = None,
+    pricing: Mapping[str, ModelPrice] | None = None,
+    observer: LoopObserver | None = None,
+    repo: str | None = None,
+    sandbox: str | None = None,
+    workspace: str | None = None,
+) -> tuple[str, RunResult]:
+    """Run the agent and record it. Returns ``(run_id, result)``.
+
+    An unexpected exception marks the run ``crashed`` and is re-raised.
+    """
+    check_config(config, pricing)
+    run = store.create_run(
+        task=task, model=config.model, repo=repo, sandbox=sandbox, workspace=workspace
+    )
+    recorder = Recorder(store, run.id, redactor)
+    recorder.start(
+        task=task,
+        config=config,
+        policy=policy,
+        extra={"repo": repo, "sandbox": sandbox, "workspace": workspace},
+    )
+    if gate is not None:
+        gate.listener = recorder.on_gate_record
+    try:
+        result = await run_agent(
+            task,
+            config,
+            recorder.wrap_provider(provider),
+            recorder.wrap_tools(tools),
+            pricing=pricing,
+            observer=observer,
+        )
+    except BaseException as exc:
+        recorder.crash(exc)
+        raise
+    recorder.finish(result)
+    return run.id, result

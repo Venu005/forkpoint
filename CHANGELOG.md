@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M3: every run recorded as a redacted, append-only event log (`runs/<id>.jsonl`) with summaries in SQLite.
+- M3: `rewind runs`, `rewind show RUN [--step N]`, `rewind export RUN [-o FILE]`; `rewind run --no-record`.
+- M3: trace format documented in `docs/trace-format.md`.
 - M2: workspace tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`, `run_shell`) confined to a workspace.
 - M2: `workdir` and `docker` sandboxes; the original repo is never modified.
 - M2: YAML policy engine (allow / ask / deny) with shell allow/deny lists, protected paths and terminal approvals.
