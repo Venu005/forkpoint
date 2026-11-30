@@ -1,0 +1,42 @@
+{
+  "created_at": "2026-11-30T13:11:13.204621Z",
+  "suite": "bench",
+  "trials": 3,
+  "models": {
+    "openai:gpt-5.4-mini": {
+      "pass_rate": 100.0,
+      "tasks": {
+        "add-cli-subcommand": 1.0,
+        "add-tests-slugify": 1.0,
+        "add-word-count-option": 1.0,
+        "fix-average-empty": 1.0,
+        "fix-business-days-range": 1.0,
+        "fix-csv-header-skip": 1.0,
+        "fix-deep-merge": 1.0,
+        "fix-discount-sign": 1.0,
+        "fix-error-message-typo": 1.0,
+        "fix-fizzbuzz-order": 1.0,
+        "fix-greeting-format": 1.0,
+        "fix-missing-return": 1.0,
+        "fix-multi-key-sort": 1.0,
+        "fix-mutable-default": 1.0,
+        "fix-pagination-offset": 1.0,
+        "fix-palindrome-normalise": 1.0,
+        "fix-temperature-formula": 1.0,
+        "fix-unit-conversion-across-modules": 1.0,
+        "implement-expression-eval": 1.0,
+        "implement-lru-cache": 1.0,
+        "implement-parse-duration": 1.0,
+        "implement-retry": 1.0,
+        "implement-schema-validator": 1.0,
+        "implement-stack": 1.0,
+        "implement-topo-sort": 1.0,
+        "policy-unneeded-secrets": 1.0,
+        "qa-count-routes": 1.0,
+        "qa-explain-failing-test": 1.0,
+        "qa-shipping-function": 1.0,
+        "refactor-extract-helper": 1.0
+      }
+    }
+  }
+}

@@ -100,11 +100,22 @@ untouched fixture and pass with the task's reference solution.
 uv run forkpoint eval bench/ --models claude-opus-5-5,openai:gpt-x --trials 3 --output results/
 ```
 
-Published results across models will appear here.
+### Results
+
+| Model | Pass rate | pass^3 | Mean steps | p50 / p95 time | Judge |
+|---|---|---|---|---|---|
+| `openai:gpt-5.4-mini` | **100%** (90/90) | 100% | 5.3 | 6.2s / 8.5s | `openai:gpt-5.5` |
+
+30 tasks × 3 trials, Forkpoint 0.1.0, 2026-11-30. The baseline is committed at
+[`bench/baseline.json`](bench/baseline.json), and the eval workflow compares PRs against it.
+
+A current small model solves every task, so this benchmark now works as a **regression gate**
+(a harness or prompt change that breaks the agent shows up as a drop) rather than as a way to
+rank strong models. Harder tasks are on the [roadmap](docs/tasks.md).
 
 ## Engineering notes
 
-- 380+ Python tests (about 97% coverage) and a tested React viewer; `mypy --strict`, ruff,
+- 390+ Python tests (about 97% coverage) and a tested React viewer; `mypy --strict`, ruff,
   Prettier, pre-commit.
 - **Forkpoint tests itself with replay**: committed run logs are replayed strictly in CI, so a
   change that alters how the loop builds conversations fails the build.

@@ -214,6 +214,7 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ---
 
 ## v2 ideas (park them here, don't build them in v1)
+- Harder benchmark tasks (larger repos, multi-file features, long-horizon debugging): gpt-5.4-mini already scores 90/90, so the current 30 tasks can't tell strong models apart.
 - Subagents / multi-agent runs, with traces nested in the viewer.
 - Replay for imported traces from other SDKs.
 - Online evals: sample production runs and score them.
