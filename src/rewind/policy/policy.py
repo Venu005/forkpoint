@@ -159,7 +159,7 @@ class Policy(_Strict):
 
     def decide(self, call: ToolCall) -> Decision:
         """Decide what happens to ``call``."""
-        level = self.tools.get(call.name, self.default)
+        level = self._tool_level(call.name)
         if level == "deny":
             return Decision("deny", f"the policy denies the {call.name} tool")
 
@@ -174,6 +174,15 @@ class Policy(_Strict):
 
         reason = "allowed by policy" if level == "allow" else f"{call.name} needs approval"
         return Decision(level, reason)
+
+    def _tool_level(self, name: str) -> Action:
+        """Exact tool names win; then glob patterns such as ``github__*``; then the default."""
+        if name in self.tools:
+            return self.tools[name]
+        for pattern, level in self.tools.items():
+            if any(c in pattern for c in "*?[") and fnmatch.fnmatchcase(name, pattern):
+                return level
+        return self.default
 
     def _denied_path(self, raw: str) -> str | None:
         normalised = os.path.normpath(raw).replace(os.sep, "/").lstrip("/")

@@ -137,3 +137,13 @@ def test_missing_policy_file(tmp_path: Path) -> None:
 
 def test_empty_yaml_gives_defaults() -> None:
     assert Policy.from_yaml("").default == "ask"
+
+
+def test_tool_name_globs_for_mcp_tools() -> None:
+    policy = Policy.from_yaml(
+        "default: deny\ntools:\n  docs__*: allow\n  docs__delete: ask\n  'gh__create_*': ask\n"
+    )
+    assert policy.decide(call("docs__search")).action == "allow"
+    assert policy.decide(call("docs__delete")).action == "ask"  # exact name wins
+    assert policy.decide(call("gh__create_issue")).action == "ask"
+    assert policy.decide(call("gh__list_issues")).action == "deny"

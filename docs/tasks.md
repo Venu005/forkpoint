@@ -118,16 +118,17 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M5: Context management + MCP client
 **Goal:** long tasks don't fall over, and the agent can use any MCP server.
 
-- [ ] **M5.1** `context/tokens.py`: token counting per provider (tokenizer or count-tokens endpoint, fallback estimate); model context window table.
-- [ ] **M5.2** `context/compaction.py`: at 70% of the window, summarise older turns (keep system prompt, task and last N turns); emit a `context.compaction` event with before and after token counts.
-- [ ] **M5.3** Make compaction replayable (the summary LLM call goes through the recorder like any other).
-- [ ] **M5.4** `context/memory.py`: load `REWIND.md` from the target repo into the system prompt.
-- [ ] **M5.5** `tools/mcp_client.py`: connect to servers from `mcp.json`-style config (stdio + streamable HTTP) with the official `mcp` SDK; list tools; add them to the registry with a `servername__toolname` prefix.
-- [ ] **M5.6** MCP tools go through the same policy (`deny` by default unless listed), recording and replay.
-- [ ] **M5.7** Example: run the agent with a public MCP server (e.g. filesystem or fetch) and record the run.
-- [ ] **M5.8** Tests: compaction trigger and content, MCP client against a tiny in-repo test MCP server.
+- [x] **M5.1** `context/window.py`: context window table + estimates from the last response's real usage plus ~4 chars/token for new messages (no extra API calls).
+- [x] **M5.2** `context/compaction.py`: at 70% of the window, summarise older turns (keep system prompt, task and last N turns; kept turns lose their thinking blocks so current Claude models' history-editing check passes); emit a `context.compaction` event with before and after token counts.
+- [x] **M5.3** Make compaction replayable (the summary LLM call goes through the recorder like any other).
+- [x] **M5.4** `context/memory.py`: load `REWIND.md` (or `AGENTS.md`) from the target repo into the system prompt.
+- [x] **M5.5** `tools/mcp_client.py`: connect to servers from `mcp.json`-style config (stdio + streamable HTTP) with the official `mcp` SDK; list tools; add them to the registry with a `servername__toolname` prefix.
+- [x] **M5.6** MCP tools go through the same policy (`ask` under the built-in policy; glob rules like `fetch__*`), recording and replay.
+- [x] **M5.7** Example: run the agent with a public MCP server (e.g. filesystem or fetch) and record the run.
+- [x] **M5.8** Tests: compaction trigger and content, MCP client against a tiny in-repo test MCP server.
 
 **Done when:** a task that overflows the context window finishes after compaction; the agent calls a tool from an external MCP server, and that run replays.
+**Status:** done. See [context-and-mcp.md](context-and-mcp.md).
 **You learn:** context engineering and the MCP protocol from the client side.
 
 ---

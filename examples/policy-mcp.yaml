@@ -1,0 +1,14 @@
+# Built-in tool rules plus MCP tools. Tool names from MCP servers are "<server>__<tool>",
+# and glob patterns work: exact names win over patterns, patterns over the default.
+default: ask
+
+tools:
+  read_file: allow
+  list_dir: allow
+  grep: allow
+  write_file: allow
+  edit_file: allow
+  run_shell: ask
+  calculator: allow
+  current_time: allow
+  "fetch__*": allow      # every tool from the "fetch" server in examples/mcp.json

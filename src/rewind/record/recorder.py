@@ -12,16 +12,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from rewind import __version__
+from rewind.context.compaction import COMPACTION_CALL
 from rewind.errors import ProviderError
-from rewind.loop import check_config, run_agent
+from rewind.loop import LoopObserver, check_config, run_agent
 from rewind.record.events import Event, EventType, content_hash
 from rewind.replay.snapshot import SnapshotError, WorkspaceSnapshots, git_available
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
-    from rewind.loop import LoopObserver, RunConfig, ToolExecutor
+    from rewind.context.compaction import CompactionResult
+    from rewind.loop import RunConfig, ToolExecutor
     from rewind.models import (
         GenerationConfig,
         Message,
@@ -94,6 +96,7 @@ class Recorder:
         self._last_response_seq: int | None = None
         self._call_seqs: dict[str, int] = {}
         self._sent_messages = 0
+        self._sent_hash = content_hash([])
         self._tools_hash: str | None = None
 
     def emit(self, type_: EventType, payload: dict[str, Any], parent: int | None = None) -> int:
@@ -193,32 +196,83 @@ class Recorder:
         config: GenerationConfig,
         snapshot: str | None = None,
     ) -> int:
-        """Write ``llm.request``: new messages only, tools when they change, and a hash."""
+        """Write ``llm.request``: new messages only, tools when they change, and a hash.
+
+        If the history was replaced rather than extended (compaction), the full message list
+        is stored with ``reset: true``.
+        """
         self.step += 1
         fp = fingerprint_request(messages, tools, config, self.redactor)
         tools_hash = content_hash(fp.tools)
+        appended = (
+            self._sent_messages <= len(fp.messages)
+            and content_hash(fp.messages[: self._sent_messages]) == self._sent_hash
+        )
         payload: dict[str, Any] = {
             "request_hash": fp.request_hash,
             "message_count": len(messages),
-            "new_messages": fp.messages[self._sent_messages :],
+            "new_messages": fp.messages[self._sent_messages :] if appended else fp.messages,
             "tools_hash": tools_hash,
             "config": fp.config,
             "workspace_snapshot": snapshot,
         }
+        if not appended:
+            payload["reset"] = True
         if tools_hash != self._tools_hash:
             payload["tools"] = fp.tools
             self._tools_hash = tools_hash
         self._sent_messages = len(messages)
+        self._sent_hash = content_hash(fp.messages)
         self._last_request_seq = self.emit(EventType.LLM_REQUEST, payload)
         return self._last_request_seq
 
-    def after_response(self, response: ProviderResponse, request_seq: int, started: float) -> None:
-        """Write ``llm.response``."""
-        self._last_response_seq = self.emit(
-            EventType.LLM_RESPONSE,
-            {"response": response.model_dump(mode="json"), "duration_ms": _elapsed_ms(started)},
-            parent=request_seq,
+    def before_compaction_request(
+        self, messages: Sequence[Message], config: GenerationConfig
+    ) -> int:
+        """Write the summary request of a compaction (not a loop step)."""
+        fp = fingerprint_request(messages, [], config, self.redactor)
+        return self.emit(
+            EventType.LLM_REQUEST,
+            {
+                "purpose": "compaction",
+                "request_hash": fp.request_hash,
+                "messages": fp.messages,
+                "config": fp.config,
+            },
         )
+
+    def on_compaction(self, step: int, result: CompactionResult) -> None:
+        """Write ``context.compaction`` after older turns were replaced by a summary."""
+        self.emit(
+            EventType.CONTEXT_COMPACTION,
+            {
+                "before_step": step,
+                "before_tokens": result.before_tokens,
+                "after_tokens": result.after_tokens,
+                "removed_messages": result.removed_messages,
+                "kept_messages": result.kept_messages,
+                "summary": result.summary,
+            },
+        )
+
+    def after_response(
+        self,
+        response: ProviderResponse,
+        request_seq: int,
+        started: float,
+        *,
+        compaction: bool = False,
+    ) -> None:
+        """Write ``llm.response``."""
+        payload: dict[str, Any] = {
+            "response": response.model_dump(mode="json"),
+            "duration_ms": _elapsed_ms(started),
+        }
+        if compaction:
+            payload["purpose"] = "compaction"
+            self.emit(EventType.LLM_RESPONSE, payload, parent=request_seq)
+            return
+        self._last_response_seq = self.emit(EventType.LLM_RESPONSE, payload, parent=request_seq)
 
     def on_provider_error(self, exc: ProviderError, request_seq: int) -> None:
         """Write an ``error`` event for a failed model call."""
@@ -290,15 +344,19 @@ class RecordingProvider:
         config: GenerationConfig,
     ) -> ProviderResponse:
         """Record the request, call the real provider, record the outcome."""
-        snapshot = await self.recorder.take_snapshot(f"before step {self.recorder.step + 1}")
-        request_seq = self.recorder.before_request(messages, tools, config, snapshot)
+        compaction = COMPACTION_CALL.get()
+        if compaction:
+            request_seq = self.recorder.before_compaction_request(messages, config)
+        else:
+            snapshot = await self.recorder.take_snapshot(f"before step {self.recorder.step + 1}")
+            request_seq = self.recorder.before_request(messages, tools, config, snapshot)
         started = time.monotonic()
         try:
             response = await self.inner.complete(messages, tools, config)
         except ProviderError as exc:
             self.recorder.on_provider_error(exc, request_seq)
             raise
-        self.recorder.after_response(response, request_seq, started)
+        self.recorder.after_response(response, request_seq, started, compaction=compaction)
         return response
 
 
@@ -323,6 +381,24 @@ class RecordingTools:
         return result
 
 
+class _RecordingObserver(LoopObserver):
+    """Passes loop events to the recorder, then to the caller's observer."""
+
+    def __init__(self, recorder: Recorder, inner: LoopObserver | None) -> None:
+        self.recorder = recorder
+        self.inner = inner or LoopObserver()
+
+    def on_response(self, step: int, response: ProviderResponse) -> None:
+        self.inner.on_response(step, response)
+
+    def on_tool_result(self, step: int, call: ToolCall, result: ToolResult) -> None:
+        self.inner.on_tool_result(step, call, result)
+
+    def on_compaction(self, step: int, result: CompactionResult) -> None:
+        self.recorder.on_compaction(step, result)
+        self.inner.on_compaction(step, result)
+
+
 async def run_recorded(
     task: str,
     config: RunConfig,
@@ -335,6 +411,7 @@ async def run_recorded(
     policy: Policy | None = None,
     pricing: Mapping[str, ModelPrice] | None = None,
     observer: LoopObserver | None = None,
+    compaction_decider: Callable[[int, int, int], bool] | None = None,
     repo: str | None = None,
     sandbox: str | None = None,
     workspace: str | None = None,
@@ -389,7 +466,8 @@ async def run_recorded(
             recorder.wrap_provider(provider),
             recorder.wrap_tools(tools),
             pricing=pricing,
-            observer=observer,
+            observer=_RecordingObserver(recorder, observer),
+            compaction_decider=compaction_decider,
         )
     except BaseException as exc:
         recorder.crash(exc)

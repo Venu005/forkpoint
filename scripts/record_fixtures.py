@@ -149,7 +149,31 @@ async def cost_budget(store: RunStore, live: Provider | None) -> str:
     return run_id
 
 
+async def compaction(store: RunStore, live: Provider | None) -> str:
+    del live
+    big = Usage(input_tokens=600, output_tokens=50)
+    small = Usage(input_tokens=40, output_tokens=20)
+    script: list[ProviderResponse | Exception] = []
+    for step in range(1, 6):
+        if step >= 3:  # keep 1 turn: compaction possible once 2 assistant turns exist
+            summary = f"Computed {step - 2} sums so far; continue counting."
+            script.append(text_response(summary, usage=small))
+        if step <= 4:
+            call = _call(f"k{step}", "calculator", expression=f"{step} + {step}")
+            script.append(tool_response(call, usage=big))
+        else:
+            script.append(text_response("Done: 2, 4, 6, 8.", usage=big))
+    gate = GuardedTools(ToolRegistry(DEMO_TOOLS), Policy.builtin())
+    config = RunConfig(model="claude-opus-5-5", compact_at_tokens=500, compact_keep_turns=1)
+    run_id, _ = await run_recorded(
+        "Double the numbers 1 to 4 with the calculator.", config, FakeProvider(script), gate,
+        store=store, redactor=Redactor(), gate=gate, policy=gate.policy,
+    )  # fmt: skip
+    return run_id
+
+
 SCRIPTED: dict[str, Scenario] = {
+    "compaction": compaction,
     "calculator": calculator,
     "demo-repo-fix": demo_repo_fix,
     "parallel-with-denial": parallel_with_denial,

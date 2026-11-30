@@ -131,11 +131,21 @@ def _render_step(console: Console, number: int, events: list[Event], full: bool)
     }
     for event in events:
         payload = event.payload
-        if event.type is EventType.LLM_REQUEST and full:
+        if event.type is EventType.LLM_REQUEST and full and "purpose" not in payload:
             console.print(
                 f"[dim]request: {payload['message_count']} messages, "
                 f"hash {payload['request_hash'][:12]}[/dim]"
             )
+        elif event.type is EventType.CONTEXT_COMPACTION:
+            console.print(
+                f"[magenta]context compacted before step {payload['before_step']}: "
+                f"{payload['removed_messages']} messages summarized, "
+                f"~{payload['before_tokens']:,} → ~{payload['after_tokens']:,} tokens[/magenta]"
+            )
+            if full:
+                console.print(f"[dim]{escape(str(payload['summary']))}[/dim]")
+        elif payload.get("purpose") == "compaction":
+            continue  # the summary call is shown through its context.compaction event
         elif event.type is EventType.LLM_RESPONSE:
             response = payload["response"]
             texts = [

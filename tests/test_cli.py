@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +9,7 @@ from typer.testing import CliRunner
 from rewind import __version__, cli
 from rewind.cli import STUB_COMMANDS, app
 from rewind.errors import ProviderError
-from rewind.models import ToolCall
+from rewind.models import ToolCall, Usage
 from rewind.providers.fake import FakeProvider, text_response, tool_response
 
 runner = CliRunner()
@@ -436,3 +437,102 @@ def test_fork_of_run_without_repo_and_no_snapshot_message(monkeypatch: pytest.Mo
     forked = runner.invoke(app, ["fork", parent, "--at", "2"])
     assert forked.exit_code == 0, forked.output
     assert "Files restored" not in forked.output
+
+
+def _looping_script(n: int) -> list[Any]:
+    """n tool steps then a final answer; a summary reply precedes every step from step 6.
+
+    Compaction keeps the last 4 assistant turns, so it can only start once 5 exist.
+    """
+    big = Usage(input_tokens=600, output_tokens=50)
+    small = Usage(input_tokens=5, output_tokens=5)
+    script: list[Any] = []
+    for step in range(1, n + 2):
+        if step >= 6:
+            script.append(text_response(f"summary before {step}", usage=small))
+        if step <= n:
+            call = ToolCall(id=f"c{step}", name="calculator", arguments={"expression": f"{step}+1"})
+            script.append(tool_response(call, usage=big))
+        else:
+            script.append(text_response("finished", usage=big))
+    return script
+
+
+def test_compaction_flag_and_show(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_fake(monkeypatch, FakeProvider(_looping_script(6)))
+    result = runner.invoke(app, ["run", "count", "--context-window", "900"])
+    assert result.exit_code == 0, result.output
+    assert "finished" in result.output
+    shown = runner.invoke(app, ["show", "last"])
+    assert "context compacted before step 6" in shown.output
+    assert "context compacted before step 7" in shown.output
+    full = runner.invoke(app, ["show", "last", "--step", "6"])
+    assert "summary before 7" in full.output
+    assert runner.invoke(app, ["replay", "last"]).exit_code == 0
+
+
+def test_no_compaction_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = [r for r in _looping_script(6) if not r.message.text.startswith("summary")]
+    use_fake(monkeypatch, FakeProvider(script))
+    result = runner.invoke(app, ["run", "count", "--context-window", "900", "--no-compaction"])
+    assert result.exit_code == 0, result.output
+    assert "context compacted" not in runner.invoke(app, ["show", "last"]).output
+
+
+def test_project_notes_are_added_to_the_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    (repo / "REWIND.md").write_text("Always run `make check` before finishing.")
+    provider = FakeProvider([text_response("ok")])
+    use_fake(monkeypatch, provider)
+    result = runner.invoke(app, ["run", "do it", "--repo", str(repo)])
+    assert result.exit_code == 0, result.output
+    assert "Using project notes from REWIND.md" in result.output
+    system = provider.requests[0].config.system or ""
+    assert "coding agent" in system
+    assert "# Project notes (REWIND.md)" in system
+    assert "make check" in system
+
+
+def test_mcp_config_adds_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    server = Path(__file__).parent / "fixtures" / "mcp_test_server.py"
+    config = tmp_path / "mcp.json"
+    config.write_text(
+        json.dumps({"mcpServers": {"test": {"command": sys.executable, "args": [str(server)]}}})
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("default: ask\ntools:\n  calculator: allow\n  'test__*': allow\n")
+    provider = FakeProvider(
+        [
+            tool_response(ToolCall(id="m", name="test__add", arguments={"a": 1, "b": 2})),
+            text_response("3"),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    result = runner.invoke(
+        app, ["run", "add", "--mcp-config", str(config), "--policy", str(policy)]
+    )
+    assert result.exit_code == 0, result.output
+    assert "MCP: 3 tools from test" in result.output
+    assert "← 3" in result.output
+    assert "test__add" in [s.name for s in provider.requests[0].tools]
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("{", "not valid JSON"),
+        ('{"mcpServers": {"x": {"command": "no-such-binary-xyz"}}}', "failed to start"),
+    ],
+)
+def test_bad_mcp_config_exit_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str, message: str
+) -> None:
+    config = tmp_path / "mcp.json"
+    config.write_text(content)
+    use_fake(monkeypatch, FakeProvider([text_response("x")]))
+    result = runner.invoke(app, ["run", "x", "--mcp-config", str(config)])
+    assert result.exit_code == 2, result.output
+    assert message in result.output

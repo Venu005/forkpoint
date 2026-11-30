@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from rewind.context.compaction import COMPACTION_CALL
 from rewind.errors import ProviderError, RewindError
 from rewind.loop import RunConfig
 from rewind.models import ProviderResponse, ToolResult, ToolSpec
@@ -63,6 +64,15 @@ class CassetteStep:
 
 
 @dataclass
+class CompactionCall:
+    """A recorded summary request made by compaction."""
+
+    request_hash: str
+    response: ProviderResponse | None = None
+    error: dict[str, Any] | None = None
+
+
+@dataclass
 class Cassette:
     """A run rebuilt from its events."""
 
@@ -72,6 +82,8 @@ class Cassette:
     start: dict[str, Any]
     steps: list[CassetteStep]
     end: dict[str, Any] | None
+    compactions: list[CompactionCall] = field(default_factory=list)
+    compaction_steps: set[int] = field(default_factory=set)  # steps preceded by compaction
 
     @property
     def recorded_stop(self) -> str | None:
@@ -95,13 +107,18 @@ class Cassette:
         start = events[0].payload
         steps: list[CassetteStep] = []
         by_request: dict[int, CassetteStep] = {}
+        compactions: dict[int, CompactionCall] = {}
+        compaction_steps: set[int] = set()
         messages: list[dict[str, Any]] = []
         tools: list[dict[str, Any]] = []
         end: dict[str, Any] | None = None
         for event in events[1:]:
             payload = event.payload
-            if event.type is EventType.LLM_REQUEST:
-                messages = messages + list(payload["new_messages"])
+            if event.type is EventType.LLM_REQUEST and payload.get("purpose") == "compaction":
+                compactions[event.seq] = CompactionCall(request_hash=payload["request_hash"])
+            elif event.type is EventType.LLM_REQUEST:
+                new = list(payload["new_messages"])
+                messages = new if payload.get("reset") else messages + new
                 tools = payload.get("tools", tools)
                 step = CassetteStep(
                     step=event.step,
@@ -113,6 +130,14 @@ class Cassette:
                 )
                 steps.append(step)
                 by_request[event.seq] = step
+            elif event.type is EventType.LLM_RESPONSE and event.parent_seq in compactions:
+                compactions[event.parent_seq].response = ProviderResponse.model_validate(
+                    payload["response"]
+                )
+            elif event.type is EventType.ERROR and event.parent_seq in compactions:
+                compactions[event.parent_seq].error = payload
+            elif event.type is EventType.CONTEXT_COMPACTION:
+                compaction_steps.add(int(payload["before_step"]))
             elif event.type is EventType.LLM_RESPONSE and event.parent_seq in by_request:
                 by_request[event.parent_seq].response = ProviderResponse.model_validate(
                     payload["response"]
@@ -131,6 +156,8 @@ class Cassette:
             start=start,
             steps=steps,
             end=end,
+            compactions=[compactions[seq] for seq in sorted(compactions)],
+            compaction_steps=compaction_steps,
         )
 
 
@@ -195,6 +222,7 @@ class CassetteProvider:
         self.current: CassetteStep | None = None
         self.warnings: list[str] = []
         self._redactor = Redactor()  # recordings are already redacted; patterns are idempotent
+        self._next_compaction = 0
 
     def is_live(self, step: int) -> bool:
         """Whether ``step`` is answered by the live provider."""
@@ -207,6 +235,8 @@ class CassetteProvider:
         config: GenerationConfig,
     ) -> ProviderResponse:
         """Return the recorded response for the next step (or ask the live provider)."""
+        if COMPACTION_CALL.get():
+            return await self._compaction_response(messages, config)
         self.step += 1
         if self.is_live(self.step):
             assert self.live is not None  # noqa: S101 - narrowed by is_live
@@ -232,6 +262,41 @@ class CassetteProvider:
             )
         if recorded.response is None:
             raise RecordingEndedError(self.step)
+        return recorded.response
+
+    def decide_compaction(self, step: int, estimated: int, threshold: int) -> bool:
+        """Repeat the recorded compaction decisions; decide normally once live."""
+        if self.is_live(step):
+            return estimated >= threshold
+        return step in self.cassette.compaction_steps
+
+    async def _compaction_response(
+        self, messages: Sequence[Message], config: GenerationConfig
+    ) -> ProviderResponse:
+        upcoming = self.step + 1
+        if self.is_live(upcoming):
+            assert self.live is not None  # noqa: S101 - narrowed by is_live
+            return await self.live.complete(messages, [], config)
+        if self._next_compaction >= len(self.cassette.compactions):
+            raise ReplayMismatchError(upcoming, "a compaction happened that isn't in the recording")
+        recorded = self.cassette.compactions[self._next_compaction]
+        self._next_compaction += 1
+        if self.verify:
+            actual = fingerprint_request(messages, [], config, self._redactor)
+            if actual.request_hash != recorded.request_hash:
+                detail = "the compaction summary request differs from the recording"
+                if self.strict:
+                    raise ReplayMismatchError(upcoming, detail)
+                self.warnings.append(f"step {upcoming}: {detail}")
+        if recorded.error is not None:
+            raise ProviderError(
+                str(recorded.error.get("message", "recorded provider error")),
+                provider=str(recorded.error.get("provider", "replay")),
+                retryable=bool(recorded.error.get("retryable", False)),
+                status_code=recorded.error.get("status_code"),
+            )
+        if recorded.response is None:
+            raise RecordingEndedError(upcoming)
         return recorded.response
 
 

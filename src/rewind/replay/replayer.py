@@ -62,7 +62,9 @@ async def replay_events(events: Sequence[Event], *, strict: bool = True) -> Repl
         )
 
     try:
-        result = await run_agent(cassette.task, config, provider, tools)
+        result = await run_agent(
+            cassette.task, config, provider, tools, compaction_decider=provider.decide_compaction
+        )
     except ReplayMismatchError as exc:
         return report(False, f"diverged at step {exc.step}", None, mismatch=exc.detail)
     except RecordingEndedError as exc:

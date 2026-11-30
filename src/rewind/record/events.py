@@ -20,6 +20,7 @@ class EventType(StrEnum):
     TOOL_CALL = "tool.call"
     POLICY_DECISION = "policy.decision"
     TOOL_RESULT = "tool.result"
+    CONTEXT_COMPACTION = "context.compaction"
     ERROR = "error"
     RUN_END = "run.end"
 

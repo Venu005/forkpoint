@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from rewind.record.events import Event
+from rewind.replay.cassette import Cassette
 from rewind.replay.replayer import replay_events
 
 FIXTURES = sorted((Path(__file__).parents[1] / "fixtures" / "runs").glob("*.jsonl"))
@@ -39,3 +40,10 @@ async def test_expected_outcomes() -> None:
     assert outcomes["parallel-with-denial"] == "completed"
     assert outcomes["provider-error"] == "error"
     assert outcomes["cost-budget"] == "max_cost"
+    assert outcomes["compaction"] == "completed"
+
+
+async def test_compaction_fixture_really_compacts() -> None:
+    cassette = Cassette.from_events(load(next(p for p in FIXTURES if p.stem == "compaction")))
+    assert cassette.compaction_steps == {3, 4, 5}
+    assert len(cassette.compactions) == 3

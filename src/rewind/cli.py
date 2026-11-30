@@ -15,6 +15,7 @@ from rich.panel import Panel
 
 from rewind import __version__
 from rewind.config import Settings, load_settings
+from rewind.context.memory import load_project_notes, with_project_notes
 from rewind.errors import ConfigError, RewindError, UnknownModelError
 from rewind.loop import LoopObserver, RunConfig, check_config, run_agent
 from rewind.models import Effort, StopReason
@@ -42,6 +43,7 @@ from rewind.sandbox.shell import DEFAULT_IMAGE, DockerShell, LocalShell, Sandbox
 from rewind.sandbox.workspace import SandboxMode, Workspace, prepare_workspace
 from rewind.tools import ToolRegistry
 from rewind.tools.demo import DEMO_TOOLS
+from rewind.tools.mcp import MCPConnectionError, MCPServerConfig, MCPToolset, load_mcp_config
 from rewind.tools.workspace import workspace_tools
 
 if TYPE_CHECKING:
@@ -168,18 +170,30 @@ async def _build_tools(
     sandbox: str,
     docker_image: str,
     policy: Policy,
+    mcp_servers: dict[str, MCPServerConfig] | None = None,
+    log_dir: Path | None = None,
 ) -> GuardedTools:
-    """Demo tools without a workspace; workspace tools (local or Docker shell) with one."""
+    """Demo tools without a workspace; workspace tools (local or Docker shell) with one.
+
+    Tools from MCP servers are added either way.
+    """
     if workspace is None:
-        registry = ToolRegistry(DEMO_TOOLS)
+        tools = list(DEMO_TOOLS)
     else:
         shell: ShellRunner
         if sandbox == "docker":
             shell = await stack.enter_async_context(DockerShell(workspace.root, image=docker_image))
         else:
             shell = LocalShell(workspace.root)
-        registry = ToolRegistry(workspace_tools(workspace, shell))
-    return GuardedTools(registry, policy, _make_approver())
+        tools = workspace_tools(workspace, shell)
+    if mcp_servers:
+        toolset = await stack.enter_async_context(MCPToolset(mcp_servers, log_dir=log_dir))
+        console.print(
+            f"[dim]MCP: {len(toolset.tools)} tools from {', '.join(mcp_servers)}[/dim]",
+            highlight=False,
+        )
+        tools += toolset.tools
+    return GuardedTools(ToolRegistry(tools), policy, _make_approver())
 
 
 async def _run_in_workspace(
@@ -193,10 +207,13 @@ async def _run_in_workspace(
     *,
     record: bool,
     repo_path: str | None,
+    mcp_servers: dict[str, MCPServerConfig] | None = None,
 ) -> tuple[str | None, RunResult]:
     provider = create_provider(parse_model(config.model), settings)
     async with contextlib.AsyncExitStack() as stack:
-        tools = await _build_tools(stack, workspace, sandbox, docker_image, policy)
+        tools = await _build_tools(
+            stack, workspace, sandbox, docker_image, policy, mcp_servers, settings.home / "logs"
+        )
         if not record:
             result = await run_agent(
                 task, config, provider, tools, pricing=settings.pricing, observer=_ConsoleObserver()
@@ -252,6 +269,16 @@ def run(
     record: Annotated[
         bool, typer.Option("--record/--no-record", help="Save the run for show/replay.")
     ] = True,
+    mcp_config: Annotated[
+        Path | None, typer.Option(help="JSON file with mcpServers to add their tools.")
+    ] = None,
+    context_window: Annotated[
+        int | None,
+        typer.Option(min=1, help="Context window in tokens (compaction starts at 70%)."),
+    ] = None,
+    compaction: Annotated[
+        bool, typer.Option("--compaction/--no-compaction", help="Summarize old turns when full.")
+    ] = True,
 ) -> None:
     """Run an agent on a task. With --repo it can read, edit and test that project."""
     settings: Settings = ctx.obj
@@ -268,8 +295,11 @@ def run(
             max_wall_seconds=max_time,
             system=system if system is not None else (load_prompt("coding_v1") if repo else None),
             effort=effort_level,
+            context_window=context_window,
+            compaction=compaction,
         )
         check_config(config, settings.pricing)
+        mcp_servers = load_mcp_config(mcp_config) if mcp_config else None
         workspace = (
             prepare_workspace(repo, sandbox_mode, settings.home / "sandboxes") if repo else None
         )
@@ -280,6 +310,11 @@ def run(
     if workspace is not None:
         where = "a copy of your repo" if workspace.is_copy else "your repo IN PLACE"
         console.print(f"[dim]Working in {where}: {workspace.root}[/dim]", highlight=False)
+        if system is None and (notes := load_project_notes(workspace.root)):
+            console.print(f"[dim]Using project notes from {notes[0]}[/dim]", highlight=False)
+            config = config.model_copy(
+                update={"system": with_project_notes(config.system, workspace.root)}
+            )
 
     try:
         run_id, result = asyncio.run(
@@ -293,9 +328,10 @@ def run(
                 docker_image,
                 record=record,
                 repo_path=str(repo.resolve()) if repo else None,
+                mcp_servers=mcp_servers,
             )
         )
-    except (SandboxError, RewindError, ValueError) as exc:
+    except (SandboxError, MCPConnectionError, RewindError, ValueError) as exc:
         err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
         raise typer.Exit(code=2) from exc
 
@@ -427,6 +463,9 @@ def fork(
     policy_file: Annotated[Path | None, typer.Option("--policy", help="Policy YAML.")] = None,
     max_steps: Annotated[int | None, typer.Option(min=1, help="New step limit.")] = None,
     docker_image: Annotated[str, typer.Option(help="Image for docker sandboxes.")] = DEFAULT_IMAGE,
+    mcp_config: Annotated[
+        Path | None, typer.Option(help="JSON file with mcpServers for the live part.")
+    ] = None,
 ) -> None:
     """Re-run a recorded run from step N with changes; earlier steps are replayed."""
     settings: Settings = ctx.obj
@@ -442,6 +481,7 @@ def fork(
         )
         plan = plan_fork(cassette, at, overrides)
         check_config(plan.config, settings.pricing)
+        mcp_servers = load_mcp_config(mcp_config) if mcp_config else None
     except (
         RunNotFoundError,
         ForkError,
@@ -459,8 +499,8 @@ def fork(
             highlight=False,
         )
     try:
-        fork_id, result = asyncio.run(_fork(plan, settings, store, docker_image))
-    except (ForkError, SandboxError, SnapshotError, RewindError) as exc:
+        fork_id, result = asyncio.run(_fork(plan, settings, store, docker_image, mcp_servers))
+    except (ForkError, SandboxError, SnapshotError, MCPConnectionError, RewindError) as exc:
         err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
         raise typer.Exit(code=2) from exc
     if result.final_text:
@@ -478,7 +518,11 @@ def fork(
 
 
 async def _fork(
-    plan: ForkPlan, settings: Settings, store: RunStore, docker_image: str
+    plan: ForkPlan,
+    settings: Settings,
+    store: RunStore,
+    docker_image: str,
+    mcp_servers: dict[str, MCPServerConfig] | None = None,
 ) -> tuple[str, RunResult]:
     workspace = await restore_workspace(store, plan, settings.home / "sandboxes")
     if workspace is not None:
@@ -488,7 +532,9 @@ async def _fork(
     sandbox = str(plan.cassette.start.get("sandbox") or "workdir")
     policy = plan.policy or Policy.builtin()
     async with contextlib.AsyncExitStack() as stack:
-        tools = await _build_tools(stack, workspace, sandbox, docker_image, policy)
+        tools = await _build_tools(
+            stack, workspace, sandbox, docker_image, policy, mcp_servers, settings.home / "logs"
+        )
         return await run_fork(
             plan,
             store=store,

@@ -29,7 +29,7 @@ from rewind.errors import ToolError
 from rewind.models import ToolCall, ToolResult, ToolSpec
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Awaitable, Callable, Iterable
 
 _ARGS_HEADER = re.compile(r"^\s*(Args|Arguments|Parameters):\s*$")
 _ARG_LINE = re.compile(r"^\s+(\w+)(?:\s*\([^)]*\))?:\s*(.+)$")
@@ -83,21 +83,44 @@ def _strip_titles(node: Any) -> Any:
 
 @dataclass(frozen=True)
 class Tool:
-    """A callable the model can use."""
+    """A callable the model can use.
+
+    Python tools have an ``input_model`` (arguments validated before the call). Raw tools
+    (e.g. from MCP servers) have ``input_model=None`` and a ready-made ``raw_schema``; their
+    ``func`` is ``async def handler(arguments: dict) -> str`` and validates on its own side.
+    """
 
     name: str
     description: str
-    input_model: type[BaseModel]
+    input_model: type[BaseModel] | None
     func: Callable[..., Any]
+    raw_schema: dict[str, Any] | None = None
     spec: ToolSpec = field(init=False)
 
     def __post_init__(self) -> None:
-        schema = _strip_titles(self.input_model.model_json_schema())
+        if self.input_model is not None:
+            schema = _strip_titles(self.input_model.model_json_schema())
+        elif self.raw_schema is not None:
+            schema = _strip_titles(self.raw_schema)
+        else:
+            raise ValueError(f"tool {self.name!r} needs an input_model or a raw_schema")
         object.__setattr__(
             self,
             "spec",
             ToolSpec(name=self.name, description=self.description, input_schema=schema),
         )
+
+
+def raw_tool(
+    name: str,
+    description: str,
+    input_schema: dict[str, Any],
+    handler: Callable[[dict[str, Any]], Awaitable[Any]],
+) -> Tool:
+    """A tool defined by a JSON schema and an async handler taking the arguments dict."""
+    return Tool(
+        name=name, description=description, input_model=None, func=handler, raw_schema=input_schema
+    )
 
 
 def _build_tool(func: Callable[..., Any], name: str | None) -> Tool:
@@ -239,6 +262,17 @@ class ToolRegistry:
         if t is None:
             available = ", ".join(sorted(self._tools)) or "(none)"
             return error(f"Unknown tool {call.name!r}. Available tools: {available}")
+        if t.input_model is None:
+            try:
+                value = await t.func(dict(call.arguments))
+            except ToolError as exc:
+                return error(str(exc))
+            except Exception as exc:  # any tool failure is reported to the model, never raised
+                return error(f"{type(exc).__name__}: {exc}")
+            return ToolResult(
+                tool_call_id=call.id,
+                content=truncate_output(_format_result(value), self.max_output_chars),
+            )
         try:
             validated = t.input_model.model_validate(call.arguments)
         except ValidationError as exc:

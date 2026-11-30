@@ -21,6 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "anthropic>=2.14.0",
+    "mcp>=2.3.0",
     "openai>=3.60.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",

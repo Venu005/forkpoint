@@ -5,7 +5,8 @@ import pytest
 
 from rewind.errors import ToolError
 from rewind.models import ToolCall
-from rewind.tools.registry import ToolRegistry, tool, truncate_output
+from rewind.tools import raw_tool
+from rewind.tools.registry import Tool, ToolRegistry, tool, truncate_output
 
 
 @tool
@@ -165,3 +166,27 @@ async def test_tool_error_message_shown_verbatim() -> None:
     result = await ToolRegistry([picky]).execute(call("picky"))
     assert result.is_error
     assert result.content == "old_text not found in a.py"
+
+
+async def test_raw_tools_take_the_arguments_dict() -> None:
+    async def handler(arguments: dict[str, object]) -> str:
+        if arguments.get("boom"):
+            raise ToolError("server said no")
+        if arguments.get("crash"):
+            raise RuntimeError("connection lost")
+        return f"got {sorted(arguments)}"
+
+    schema = {"type": "object", "title": "X", "properties": {"q": {"type": "string", "title": "Q"}}}
+    remote = raw_tool("remote", "A remote tool.", schema, handler)
+    assert remote.spec.input_schema == {"type": "object", "properties": {"q": {"type": "string"}}}
+    registry = ToolRegistry([remote])
+    assert (await registry.execute(call("remote", q="x", n=1))).content == "got ['n', 'q']"
+    assert (await registry.execute(call("remote", boom=True))).content == "server said no"
+    crashed = await registry.execute(call("remote", crash=True))
+    assert crashed.is_error
+    assert crashed.content == "RuntimeError: connection lost"
+
+
+def test_tool_needs_a_schema_source() -> None:
+    with pytest.raises(ValueError, match="input_model or a raw_schema"):
+        Tool(name="x", description="d", input_model=None, func=lambda: None)

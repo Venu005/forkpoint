@@ -2,7 +2,7 @@
 
 The full design is in [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md). This file tracks what actually exists in the code.
 
-## Today (M4)
+## Today (M5)
 
 ```
 rewind run "task" --repo X
@@ -34,6 +34,10 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 | `rewind.sandbox.shell` | `LocalShell` (minimal env, process-group kill) and `DockerShell` (no network, dropped caps, limits) |
 | `rewind.policy` | `Policy` (YAML rules, `default_policy.yaml`), `GuardedTools` gate, `Approver` protocol |
 | `rewind.prompts` | Versioned system prompts (`coding_v1.md`) |
+| `rewind.context.window` | Context window table, token estimates |
+| `rewind.context.compaction` | `compact()`: summary replaces older turns; kept turns lose thinking blocks; `COMPACTION_CALL` marks the summary request |
+| `rewind.context.memory` | `REWIND.md` / `AGENTS.md` project notes appended to the system prompt |
+| `rewind.tools.mcp` | `MCPToolset` (stdio + streamable HTTP), `load_mcp_config`, safe `<server>__<tool>` names |
 | `rewind.record.events` | `Event`, `EventType`, `canonical_json()`, `content_hash()` |
 | `rewind.record.redact` | `Redactor`: known secret values + credential patterns → `[REDACTED]` |
 | `rewind.record.store` | `RunStore`: SQLite summaries + JSONL event logs; id lookup by prefix/suffix/`last` |
@@ -55,6 +59,7 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 - Guardrails are code, not prompt text: paths are confined in `Workspace.resolve()`, every call passes the policy gate, and budgets are enforced by the loop.
 - The sandbox is the security boundary. The shell allow/deny lists split commands on `; && || |` and look inside `sh -c`, but they are a guardrail against mistakes, not protection from a determined attacker. Use `--sandbox docker` for untrusted tasks.
 - Replay feeds the *real* loop from a recording, and one `fingerprint_request()` is shared by recorder and replayer, so recorded runs double as regression tests (`tests/fixtures/runs/`). Details in [docs/replay.md](docs/replay.md).
+- Compaction follows the append-only rule current Claude models enforce on histories with thinking blocks; replay repeats recorded compaction decisions. Details in [docs/context-and-mcp.md](docs/context-and-mcp.md).
 - Recording is a wrapper, not a loop feature: the loop has no idea it is being recorded. The trace format is in [docs/trace-format.md](docs/trace-format.md).
 - Shell commands get a minimal environment: API keys and cloud credentials are never visible to them.
 

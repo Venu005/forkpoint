@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M5: compaction — older turns summarized near the context limit, shaped for current Claude models' history-editing check; recorded and replayable.
+- M5: `REWIND.md` / `AGENTS.md` project notes added to the system prompt.
+- M5: MCP client (stdio + streamable HTTP) with `--mcp-config`; MCP tools policed, recorded and replayed like built-ins; policy tool-name globs.
+- M5: `--context-window`, `--no-compaction`; compaction replay fixture.
 - M4: `rewind replay` — re-runs the real loop from a recording with zero model calls and checks every request fingerprint (strict / lenient).
 - M4: `rewind fork RUN --at N` with `--model/--prompt/--policy/--max-steps`; files restored from per-step git snapshots.
 - M4: `rewind diff A B` and `rewind show RUN --step N --files`.

@@ -168,6 +168,7 @@ async def run_fork(
         policy=plan.policy,
         pricing=pricing,
         observer=observer,
+        compaction_decider=cassette_provider.decide_compaction,
         repo=plan.cassette.start.get("repo"),
         sandbox=plan.cassette.start.get("sandbox") if workspace else None,
         workspace=str(workspace.root) if workspace else None,

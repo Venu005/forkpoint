@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from rewind.config import DEFAULT_MODEL
+from rewind.context.compaction import compact
+from rewind.context.window import context_window, estimate_tokens
 from rewind.errors import ProviderError
 from rewind.models import (
     Effort,
@@ -30,13 +32,23 @@ from rewind.providers import parse_model
 from rewind.providers.pricing import cost_usd
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
+    from rewind.context.compaction import CompactionResult
     from rewind.models import ProviderResponse, ToolCall, ToolResult, ToolSpec
     from rewind.providers.base import Provider
     from rewind.providers.pricing import ModelPrice
 
 logger = logging.getLogger(__name__)
+
+COMPACTION_FRACTION = 0.7
+
+
+def default_compaction_decider(step: int, estimated: int, threshold: int) -> bool:
+    """Compact once the estimated context reaches the threshold."""
+    del step
+    return estimated >= threshold
+
 
 _FINISH_TO_STOP: dict[FinishReason, StopReason] = {
     FinishReason.REFUSAL: StopReason.REFUSAL,
@@ -73,6 +85,17 @@ class RunConfig(BaseModel):
     max_cost_usd: float | None = Field(default=None, gt=0)
     max_wall_seconds: float | None = Field(default=None, gt=0)
     max_total_tokens: int | None = Field(default=None, gt=0)
+    compaction: bool = True
+    context_window: int | None = Field(default=None, gt=0)
+    compact_at_tokens: int | None = Field(default=None, gt=0)
+    compact_keep_turns: int = Field(default=4, ge=0)
+
+    def compaction_threshold(self) -> int:
+        """Estimated context size (tokens) that triggers compaction: 70% of the window."""
+        if self.compact_at_tokens is not None:
+            return self.compact_at_tokens
+        window = context_window(parse_model(self.model).qualified, self.context_window)
+        return int(window * COMPACTION_FRACTION)
 
     def generation_config(self) -> GenerationConfig:
         """The per-request settings handed to the provider."""
@@ -92,6 +115,9 @@ class LoopObserver:
 
     def on_tool_result(self, step: int, call: ToolCall, result: ToolResult) -> None:
         """Called after each tool call finishes."""
+
+    def on_compaction(self, step: int, result: CompactionResult) -> None:
+        """Called after older turns were replaced by a summary, just before ``step``."""
 
 
 @dataclass
@@ -125,8 +151,11 @@ async def run_agent(
     *,
     pricing: Mapping[str, ModelPrice] | None = None,
     observer: LoopObserver | None = None,
+    compaction_decider: Callable[[int, int, int], bool] | None = None,
 ) -> RunResult:
     """Run the agent on ``task`` until it finishes, fails, or hits a limit.
+
+    ``compaction_decider`` overrides when to compact (replay uses the recorded decisions).
 
     Provider failures end the run with ``StopReason.ERROR``; tool failures are reported
     back to the model and the run continues.
@@ -164,6 +193,7 @@ async def run_agent(
                 observer=observer or LoopObserver(),
                 qualified_model=qualified_model,
                 pricing=pricing,
+                decide=compaction_decider or default_compaction_decider,
             )
     except TimeoutError:
         return finish(
@@ -182,16 +212,40 @@ async def _loop(
     observer: LoopObserver,
     qualified_model: str,
     pricing: Mapping[str, ModelPrice] | None,
+    decide: Callable[[int, int, int], bool],
 ) -> tuple[StopReason, str | None]:
     generation = config.generation_config()
+    threshold = config.compaction_threshold()
+    context_tokens = 0  # estimated size of the conversation the next request will send
     for step in range(1, config.max_steps + 1):
         state.steps = step
         try:
+            if config.compaction and step > 1 and decide(step, context_tokens, threshold):
+                compacted = await compact(
+                    state.messages,
+                    provider=provider,
+                    generation=generation,
+                    keep_turns=config.compact_keep_turns,
+                    before_tokens=context_tokens,
+                )
+                if compacted is not None:
+                    state.messages = compacted.messages
+                    state.usage += compacted.usage
+                    context_tokens = compacted.after_tokens
+                    observer.on_compaction(step, compacted)
             response = await provider.complete(state.messages, tools.specs(), generation)
         except ProviderError as exc:
             logger.info("provider error on step %d: %s", step, exc)
             return StopReason.ERROR, str(exc)
 
+        usage = response.usage
+        # The provider counted everything it was sent plus what it wrote back.
+        context_tokens = (
+            usage.input_tokens
+            + usage.cache_read_tokens
+            + usage.cache_write_tokens
+            + usage.output_tokens
+        )
         state.usage += response.usage
         state.messages.append(response.message)
         state.last_text = response.message.text or state.last_text
@@ -203,7 +257,9 @@ async def _loop(
             for call, result in zip(calls, results, strict=True):
                 observer.on_tool_result(step, call, result)
             # All results go back in one message, matching the order of the calls.
-            state.messages.append(Message(role="user", content=tuple(results)))
+            results_message = Message(role="user", content=tuple(results))
+            state.messages.append(results_message)
+            context_tokens += estimate_tokens([results_message])
         elif response.finish_reason is not FinishReason.PAUSE:
             return _FINISH_TO_STOP.get(response.finish_reason, StopReason.COMPLETED), None
 
