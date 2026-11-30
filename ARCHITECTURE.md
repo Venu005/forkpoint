@@ -2,7 +2,7 @@
 
 The full design is in [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md). This file tracks what actually exists in the code.
 
-## Today (M3)
+## Today (M4)
 
 ```
 rewind run "task" --repo X
@@ -38,7 +38,12 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 | `rewind.record.redact` | `Redactor`: known secret values + credential patterns → `[REDACTED]` |
 | `rewind.record.store` | `RunStore`: SQLite summaries + JSONL event logs; id lookup by prefix/suffix/`last` |
 | `rewind.record.recorder` | `Recorder`, `RecordingProvider`, `RecordingTools`, `run_recorded()` |
-| `rewind.record.view` | Rich rendering for `rewind runs` / `rewind show` |
+| `rewind.record.view` | Rich rendering for `rewind runs` / `rewind show` / `rewind diff` |
+| `rewind.replay.cassette` | `Cassette` (run rebuilt from events), `CassetteProvider` / `CassetteTools` (feed the real loop; fingerprint checks; live hand-over for forks) |
+| `rewind.replay.replayer` | `replay_events()` → `ReplayReport` |
+| `rewind.replay.fork` | `resolve_source`, `plan_fork`, `restore_workspace`, `run_fork` |
+| `rewind.replay.snapshot` | `WorkspaceSnapshots`: per-run bare git repo of workspace states |
+| `rewind.replay.diff` | `diff_runs()` → `RunDiff` (aligned steps, first divergence, outcomes) |
 | `rewind.errors` | `RewindError` hierarchy: `ConfigError`, `ProviderError`, `UnknownModelError` |
 | `rewind.cli` | Typer app; `run` works, other commands are stubs naming their milestone |
 | `rewind.config` | `Settings` from env vars > `$REWIND_HOME/config.toml` > defaults |
@@ -49,6 +54,7 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 - Tool specs are sorted by name so requests stay byte-stable for prompt caching.
 - Guardrails are code, not prompt text: paths are confined in `Workspace.resolve()`, every call passes the policy gate, and budgets are enforced by the loop.
 - The sandbox is the security boundary. The shell allow/deny lists split commands on `; && || |` and look inside `sh -c`, but they are a guardrail against mistakes, not protection from a determined attacker. Use `--sandbox docker` for untrusted tasks.
+- Replay feeds the *real* loop from a recording, and one `fingerprint_request()` is shared by recorder and replayer, so recorded runs double as regression tests (`tests/fixtures/runs/`). Details in [docs/replay.md](docs/replay.md).
 - Recording is a wrapper, not a loop feature: the loop has no idea it is being recorded. The trace format is in [docs/trace-format.md](docs/trace-format.md).
 - Shell commands get a minimal environment: API keys and cloud credentials are never visible to them.
 

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import json
 import sys
-from pathlib import Path  # noqa: TC003 - Typer reads annotations at runtime
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, cast, get_args
 
 import typer
@@ -24,7 +24,20 @@ from rewind.providers import create_provider, parse_model
 from rewind.record.recorder import run_recorded
 from rewind.record.redact import Redactor
 from rewind.record.store import RunNotFoundError, RunStore
-from rewind.record.view import render_run, runs_table
+from rewind.record.view import render_diff, render_run, runs_table
+from rewind.replay.cassette import Cassette
+from rewind.replay.diff import diff_runs
+from rewind.replay.fork import (
+    ForkError,
+    ForkOverrides,
+    ForkPlan,
+    plan_fork,
+    resolve_source,
+    restore_workspace,
+    run_fork,
+)
+from rewind.replay.replayer import replay_events
+from rewind.replay.snapshot import SnapshotError, WorkspaceSnapshots
 from rewind.sandbox.shell import DEFAULT_IMAGE, DockerShell, LocalShell, SandboxError
 from rewind.sandbox.workspace import SandboxMode, Workspace, prepare_workspace
 from rewind.tools import ToolRegistry
@@ -36,13 +49,11 @@ if TYPE_CHECKING:
 
     from rewind.models import ProviderResponse, RunResult, ToolCall, ToolResult
     from rewind.policy.policy import Decision
+    from rewind.record.events import Event
     from rewind.sandbox.shell import ShellRunner
 
 # command name -> (help text, milestone that implements it)
 STUB_COMMANDS: dict[str, tuple[str, str]] = {
-    "replay": ("Replay a recorded run exactly, with no LLM calls.", "M4"),
-    "fork": ("Re-run a recorded run from step N with changes.", "M4"),
-    "diff": ("Compare two runs and show where they diverge.", "M4"),
     "eval": ("Run an eval suite and report pass rates.", "M6"),
     "mcp": ("Serve recorded runs over MCP.", "M7"),
     "ui": ("Open the web trace viewer.", "M8"),
@@ -151,6 +162,26 @@ def _redactor(settings: Settings) -> Redactor:
     return Redactor.from_environment(extra=keys)
 
 
+async def _build_tools(
+    stack: contextlib.AsyncExitStack,
+    workspace: Workspace | None,
+    sandbox: str,
+    docker_image: str,
+    policy: Policy,
+) -> GuardedTools:
+    """Demo tools without a workspace; workspace tools (local or Docker shell) with one."""
+    if workspace is None:
+        registry = ToolRegistry(DEMO_TOOLS)
+    else:
+        shell: ShellRunner
+        if sandbox == "docker":
+            shell = await stack.enter_async_context(DockerShell(workspace.root, image=docker_image))
+        else:
+            shell = LocalShell(workspace.root)
+        registry = ToolRegistry(workspace_tools(workspace, shell))
+    return GuardedTools(registry, policy, _make_approver())
+
+
 async def _run_in_workspace(
     task: str,
     config: RunConfig,
@@ -165,18 +196,7 @@ async def _run_in_workspace(
 ) -> tuple[str | None, RunResult]:
     provider = create_provider(parse_model(config.model), settings)
     async with contextlib.AsyncExitStack() as stack:
-        if workspace is None:
-            registry = ToolRegistry(DEMO_TOOLS)
-        else:
-            shell: ShellRunner
-            if sandbox == "docker":
-                shell = await stack.enter_async_context(
-                    DockerShell(workspace.root, image=docker_image)
-                )
-            else:
-                shell = LocalShell(workspace.root)
-            registry = ToolRegistry(workspace_tools(workspace, shell))
-        tools = GuardedTools(registry, policy, _make_approver())
+        tools = await _build_tools(stack, workspace, sandbox, docker_image, policy)
         if not record:
             result = await run_agent(
                 task, config, provider, tools, pricing=settings.pricing, observer=_ConsoleObserver()
@@ -196,6 +216,7 @@ async def _run_in_workspace(
             repo=repo_path,
             sandbox=sandbox if workspace else None,
             workspace=str(workspace.root) if workspace else None,
+            snapshot_root=workspace.root if workspace and workspace.is_copy else None,
         )
 
 
@@ -316,6 +337,9 @@ def show(
         str, typer.Argument(metavar="RUN", help="Run id, unique prefix, or 'last'.")
     ],
     step: Annotated[int | None, typer.Option(min=1, help="Show one step in full.")] = None,
+    files: Annotated[
+        bool, typer.Option("--files", help="With --step: show the file changes of that step.")
+    ] = False,
 ) -> None:
     """Show a recorded run step by step."""
     store = RunStore(ctx.obj.home)
@@ -326,6 +350,166 @@ def show(
         err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
         raise typer.Exit(code=2) from exc
     render_run(console, summary, events, step=step)
+    if files:
+        if step is None:
+            err_console.print("[red]Error:[/red] --files needs --step N")
+            raise typer.Exit(code=2)
+        _show_step_files(store, Cassette.from_events(events), step)
+
+
+def _show_step_files(store: RunStore, cassette: Cassette, step: int) -> None:
+    workspace = cassette.start.get("workspace")
+    steps = cassette.steps
+    if not workspace or not cassette.start.get("snapshots") or not 1 <= step <= len(steps):
+        console.print("[yellow]No file snapshots for this step.[/yellow]")
+        return
+    before = steps[step - 1].snapshot
+    after = steps[step].snapshot if step < len(steps) else cassette.final_snapshot
+    if not before or not after:
+        console.print("[yellow]No file snapshots for this step.[/yellow]")
+        return
+    snaps = WorkspaceSnapshots(Path(workspace), store.snapshot_dir(cassette.run_id))
+    try:
+        patch = asyncio.run(snaps.diff(before, after))
+    except SnapshotError as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+    console.rule(f"[bold]Files changed in step {step}[/bold]", align="left", style="dim")
+    console.print(patch or "[dim](no file changes)[/dim]", markup=not patch, highlight=False)
+
+
+def _load_events(store: RunStore, ref: str) -> list[Event]:
+    try:
+        return store.read_events(ref)
+    except RunNotFoundError as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+
+
+@app.command()
+def replay(
+    ctx: typer.Context,
+    run_ref: Annotated[
+        str, typer.Argument(metavar="RUN", help="Run id, unique prefix, or 'last'.")
+    ],
+    strict: Annotated[
+        bool,
+        typer.Option("--strict/--lenient", help="Fail on any request drift, or only warn."),
+    ] = True,
+) -> None:
+    """Replay a recorded run through the current code, with zero model calls."""
+    events = _load_events(RunStore(ctx.obj.home), run_ref)
+    report = asyncio.run(replay_events(events, strict=strict))
+    if report.identical:
+        console.print(f"[green]✓[/green] {report.run_id}: {report.summary}", highlight=False)
+        for warning in report.warnings:
+            console.print(f"[yellow]drift[/yellow] {warning}", highlight=False)
+        return
+    console.print(f"[red]✗[/red] {report.run_id}: {report.summary}", highlight=False)
+    if report.mismatch:
+        console.print(report.mismatch, markup=False, highlight=False)
+    raise typer.Exit(code=1)
+
+
+@app.command()
+def fork(
+    ctx: typer.Context,
+    run_ref: Annotated[
+        str, typer.Argument(metavar="RUN", help="Run id, unique prefix, or 'last'.")
+    ],
+    at: Annotated[int, typer.Option("--at", min=1, help="First step to run live.")],
+    model: Annotated[
+        str | None, typer.Option("--model", "-m", help="Model for the live part.")
+    ] = None,
+    prompt: Annotated[
+        Path | None, typer.Option(help="File with a new system prompt for the live part.")
+    ] = None,
+    policy_file: Annotated[Path | None, typer.Option("--policy", help="Policy YAML.")] = None,
+    max_steps: Annotated[int | None, typer.Option(min=1, help="New step limit.")] = None,
+    docker_image: Annotated[str, typer.Option(help="Image for docker sandboxes.")] = DEFAULT_IMAGE,
+) -> None:
+    """Re-run a recorded run from step N with changes; earlier steps are replayed."""
+    settings: Settings = ctx.obj
+    store = RunStore(settings.home)
+    try:
+        run_id = store.resolve_id(run_ref)
+        cassette = resolve_source(store, run_id, at)
+        overrides = ForkOverrides(
+            model=model,
+            system=prompt.read_text(encoding="utf-8") if prompt else None,
+            policy=Policy.load(policy_file) if policy_file else None,
+            max_steps=max_steps,
+        )
+        plan = plan_fork(cassette, at, overrides)
+        check_config(plan.config, settings.pricing)
+    except (
+        RunNotFoundError,
+        ForkError,
+        ConfigError,
+        UnknownModelError,
+        ValueError,
+        OSError,
+    ) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+    if cassette.run_id != run_id:
+        console.print(
+            f"[dim]Step {at} comes from {cassette.run_id} ({run_id} only replayed it); "
+            "forking that run.[/dim]",
+            highlight=False,
+        )
+    try:
+        fork_id, result = asyncio.run(_fork(plan, settings, store, docker_image))
+    except (ForkError, SandboxError, SnapshotError, RewindError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+    if result.final_text:
+        console.print(result.final_text, markup=False, highlight=False)
+    if result.error:
+        err_console.print(f"[red]Stopped:[/red] {result.error}", highlight=False)
+    console.print(f"[dim]{_summary(result)}[/dim]")
+    console.print(
+        f"[dim]Recorded as {fork_id} (fork of {plan.cassette.run_id} at step {at}) · "
+        f"rewind diff {plan.cassette.run_id} {fork_id}[/dim]",
+        highlight=False,
+    )
+    if result.stop_reason is not StopReason.COMPLETED:
+        raise typer.Exit(code=1)
+
+
+async def _fork(
+    plan: ForkPlan, settings: Settings, store: RunStore, docker_image: str
+) -> tuple[str, RunResult]:
+    workspace = await restore_workspace(store, plan, settings.home / "sandboxes")
+    if workspace is not None:
+        console.print(
+            f"[dim]Files restored to step {plan.at} in {workspace.root}[/dim]", highlight=False
+        )
+    sandbox = str(plan.cassette.start.get("sandbox") or "workdir")
+    policy = plan.policy or Policy.builtin()
+    async with contextlib.AsyncExitStack() as stack:
+        tools = await _build_tools(stack, workspace, sandbox, docker_image, policy)
+        return await run_fork(
+            plan,
+            store=store,
+            provider=create_provider(parse_model(plan.config.model), settings),
+            tools=tools,
+            redactor=_redactor(settings),
+            workspace=workspace,
+            pricing=settings.pricing,
+            observer=_ConsoleObserver(),
+        )
+
+
+@app.command()
+def diff(
+    ctx: typer.Context,
+    run_a: Annotated[str, typer.Argument(metavar="A", help="First run.")],
+    run_b: Annotated[str, typer.Argument(metavar="B", help="Second run.")],
+) -> None:
+    """Compare two runs step by step and show where they first differ."""
+    store = RunStore(ctx.obj.home)
+    render_diff(console, diff_runs(_load_events(store, run_a), _load_events(store, run_b)))
 
 
 @app.command()

@@ -21,14 +21,14 @@ Every run is stored as an append-only event log at `$REWIND_HOME/runs/<run-id>.j
 
 | Type | Parent | Payload |
 |---|---|---|
-| `run.start` | none | `task`, `config` (model, budgets, prompt), `policy`, `rewind_version`, `repo`, `sandbox`, `workspace` |
-| `llm.request` | none | `request_hash`, `message_count`, `new_messages` (only messages added since the previous request), `config`, `tools_hash`, `tools` (only when the tool list changes) |
+| `run.start` | none | `task`, `config` (model, budgets, prompt), `policy`, `rewind_version`, `repo`, `sandbox`, `workspace`, `snapshots`, `parent_run_id` / `fork_step` (forks) |
+| `llm.request` | none | `request_hash`, `message_count`, `new_messages` (only messages added since the previous request), `config`, `tools_hash`, `tools` (only when the tool list changes), `workspace_snapshot` (git commit of the files before this step) |
 | `llm.response` | `llm.request` | `response` (message, finish reason, usage, model), `duration_ms` |
 | `tool.call` | `llm.response` | `call` (id, name, arguments) |
 | `policy.decision` | `tool.call` | `action` (allow/ask/deny), `reason`, `outcome` (ran/denied/declined/no_approver), `approval` |
 | `tool.result` | `tool.call` | `result` (content, is_error), `duration_ms` |
 | `error` | `llm.request` (if any) | `message`, `provider`, `retryable`, `status_code`, `fatal` |
-| `run.end` | none | `stop_reason`, `final_text`, `steps`, `usage`, `cost_usd`, `error`, `duration_s` |
+| `run.end` | none | `stop_reason`, `final_text`, `steps`, `usage`, `cost_usd`, `error`, `duration_s`, `workspace_snapshot` |
 
 ## Design choices
 

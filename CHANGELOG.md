@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M4: `rewind replay` — re-runs the real loop from a recording with zero model calls and checks every request fingerprint (strict / lenient).
+- M4: `rewind fork RUN --at N` with `--model/--prompt/--policy/--max-steps`; files restored from per-step git snapshots.
+- M4: `rewind diff A B` and `rewind show RUN --step N --files`.
+- M4: committed replay fixtures that CI replays strictly; `scripts/record_fixtures.py`.
+- M4: home directory redacted to `~` in recorded logs.
 - M3: every run recorded as a redacted, append-only event log (`runs/<id>.jsonl`) with summaries in SQLite.
 - M3: `rewind runs`, `rewind show RUN [--step N]`, `rewind export RUN [-o FILE]`; `rewind run --no-record`.
 - M3: trace format documented in `docs/trace-format.md`.

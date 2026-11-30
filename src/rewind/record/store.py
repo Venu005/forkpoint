@@ -102,6 +102,10 @@ class RunStore:
         db.row_factory = sqlite3.Row
         return db
 
+    def snapshot_dir(self, run_id: str) -> Path:
+        """Bare git repository holding a run's workspace snapshots."""
+        return self.home / "workspaces" / f"{run_id}.git"
+
     def events_path(self, run_id: str) -> Path:
         """Path of a run's JSONL event log."""
         return self.runs_dir / f"{run_id}.jsonl"

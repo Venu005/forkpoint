@@ -40,12 +40,18 @@ def test_from_environment_picks_secret_named_vars() -> None:
     env = {
         "ANTHROPIC_API_KEY": "plain-value-not-matching-patterns",
         "GITHUB_TOKEN": "another-plain-token-value",
-        "HOME": "/Users/someone-long-path",
+        "EDITOR": "/usr/local/bin/some-editor",
     }
     redactor = Redactor.from_environment(environ=env)
     assert redactor.redact_text("a plain-value-not-matching-patterns b") == f"a {REDACTED} b"
     assert redactor.redact_text("another-plain-token-value") == REDACTED
-    assert redactor.redact_text("/Users/someone-long-path") == "/Users/someone-long-path"
+    assert redactor.redact_text("/usr/local/bin/some-editor") == "/usr/local/bin/some-editor"
+
+
+def test_home_directory_becomes_tilde() -> None:
+    redactor = Redactor.from_environment(environ={"HOME": "/Users/alice"})
+    assert redactor.redact_text("/Users/alice/project/.venv/x.py:3") == "~/project/.venv/x.py:3"
+    assert Redactor(replacements={"/": "x"}).redact_text("/a") == "/a"  # 1-char keys ignored
 
 
 def test_longer_secret_wins_over_contained_one() -> None:

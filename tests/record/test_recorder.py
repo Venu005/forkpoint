@@ -8,9 +8,10 @@ from rewind.models import ToolCall
 from rewind.policy import GuardedTools, Policy
 from rewind.providers.fake import FakeProvider, text_response, tool_response
 from rewind.record.events import EventType
-from rewind.record.recorder import run_recorded
+from rewind.record.recorder import Recorder, run_recorded
 from rewind.record.redact import REDACTED, Redactor
 from rewind.record.store import RunStore
+from rewind.replay.snapshot import SnapshotError, WorkspaceSnapshots
 from rewind.tools import ToolRegistry, tool
 
 SECRET = "sk-ant-api03-supersecretvalue123"
@@ -180,3 +181,48 @@ async def test_unexpected_exception_marks_run_crashed(store: RunStore) -> None:
     assert events[-1].type is EventType.RUN_END
     assert events[-1].payload["stop_reason"] == "crashed"
     assert events[-2].payload["fatal"] is True
+
+
+async def test_snapshots_taken_before_each_step_and_at_end(store: RunStore, tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "f.txt").write_text("one")
+
+    @tool
+    def change() -> str:
+        """Modify the workspace."""
+        (ws / "f.txt").write_text("two")
+        return "changed"
+
+    guarded = GuardedTools(ToolRegistry([change]), POLICY)
+    provider = FakeProvider([tool_response(ToolCall(id="a", name="change")), text_response("ok")])
+    run_id, _ = await run_recorded(
+        "change it",
+        CONFIG,
+        provider,
+        guarded,
+        store=store,
+        redactor=Redactor(),
+        gate=guarded,
+        snapshot_root=ws,
+    )
+    events = store.read_events(run_id)
+    snaps = [e.payload["workspace_snapshot"] for e in events if e.type is EventType.LLM_REQUEST]
+    end_snap = events[-1].payload["workspace_snapshot"]
+    assert all(snaps)
+    assert end_snap
+    assert events[0].payload["snapshots"] is True
+    assert store.snapshot_dir(run_id).is_dir()
+    diff = await WorkspaceSnapshots(ws, store.snapshot_dir(run_id)).diff(snaps[0], snaps[1])
+    assert "-one" in diff
+    assert "+two" in diff
+
+
+async def test_snapshot_failure_does_not_break_the_run(store: RunStore, tmp_path: Path) -> None:
+    class Broken:
+        async def snapshot(self, message: str) -> str:
+            raise SnapshotError("disk full")
+
+    recorder = Recorder(store, store.create_run(task="t", model="m").id, Redactor(), Broken())  # type: ignore[arg-type]
+    assert await recorder.take_snapshot("x") is None
+    assert recorder.snapshots is None

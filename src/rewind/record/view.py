@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from rich.console import Console
 
     from rewind.record.store import RunSummary
+    from rewind.replay.diff import RunDiff
 
 _PREVIEW = 300
 _STATUS_STYLE = {
@@ -174,3 +175,49 @@ def _render_step(console: Console, number: int, events: list[Event], full: bool)
                 )
         elif event.type is EventType.ERROR:
             console.print(f"[red]error: {escape(str(payload.get('message')))}[/red]")
+
+
+def render_diff(console: Console, diff: RunDiff) -> None:
+    """Print two runs side by side, highlighting where they diverge."""
+    console.print(f"[bold]A[/bold] {diff.a_id}   [bold]B[/bold] {diff.b_id}")
+    if diff.related:
+        console.print(f"[dim]{escape(diff.related)}[/dim]")
+    first = diff.first_divergence
+    table = Table(box=None, header_style="bold", pad_edge=False, expand=True)
+    table.add_column("Step", justify="right", no_wrap=True)
+    table.add_column("A", ratio=1, overflow="fold")
+    table.add_column("B", ratio=1, overflow="fold")
+    for row in diff.steps:
+        a = escape(row.a.describe()) if row.a else "[dim]—[/dim]"
+        b = escape(row.b.describe()) if row.b else "[dim]—[/dim]"
+        if row.same:
+            table.add_row(str(row.step), f"[dim]{a}[/dim]", "[dim]same[/dim]")
+        else:
+            marker = " ◀ first difference" if row.step == first else ""
+            table.add_row(
+                f"[bold yellow]{row.step}[/bold yellow]", a, b + f"[yellow]{marker}[/yellow]"
+            )
+    console.print(table)
+
+    outcome = Table(box=None, header_style="bold", pad_edge=False)
+    for column in ("", "A", "B", "Δ"):
+        outcome.add_column(column, justify="right" if column else "left")
+    outcome.add_row("result", _status(str(diff.a.stop)), _status(str(diff.b.stop)), "")
+    outcome.add_row(
+        "steps", str(diff.a.steps), str(diff.b.steps), f"{diff.b.steps - diff.a.steps:+d}"
+    )
+    outcome.add_row(
+        "tokens", f"{diff.a.tokens:,}", f"{diff.b.tokens:,}", f"{diff.b.tokens - diff.a.tokens:+,}"
+    )
+    cost_delta = (
+        f"{diff.b.cost_usd - diff.a.cost_usd:+.4f}"
+        if diff.a.cost_usd is not None and diff.b.cost_usd is not None
+        else ""
+    )
+    outcome.add_row("cost", _cost(diff.a.cost_usd), _cost(diff.b.cost_usd), cost_delta)
+    outcome.add_row("time", _duration(diff.a.duration_s), _duration(diff.b.duration_s), "")
+    console.print(outcome)
+    if first is None:
+        console.print("[green]The runs made the same choices at every step.[/green]")
+    else:
+        console.print(f"[yellow]The runs first differ at step {first}.[/yellow]")

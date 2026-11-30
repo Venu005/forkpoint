@@ -89,6 +89,7 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseS
 "tests/**" = ["S101", "D", "PLR2004", "S105", "S106", "S108"]  # fake secrets and paths
 "src/rewind/cli.py" = ["PLR0917"]  # Typer maps every CLI option to a parameter
 "examples/**" = ["D", "S101"]
+"scripts/**" = ["D"]
 
 [tool.mypy]
 files = ["src"]

@@ -17,7 +17,8 @@ V1_COMMANDS = ["run", "runs", "show", "replay", "fork", "diff", "eval", "export"
 
 
 def test_stub_list_matches_spec() -> None:
-    assert {"run", "runs", "show", "export", *STUB_COMMANDS} == set(V1_COMMANDS)
+    built = {"run", "runs", "show", "export", "replay", "fork", "diff"}
+    assert built | set(STUB_COMMANDS) == set(V1_COMMANDS)
 
 
 def test_help_lists_all_commands() -> None:
@@ -41,7 +42,7 @@ def test_stub_commands_not_implemented(command: str) -> None:
 
 
 def test_stub_accepts_future_arguments() -> None:
-    result = runner.invoke(app, ["fork", "run-1", "--at", "3"])
+    result = runner.invoke(app, ["mcp", "--http", "8000"])
     assert result.exit_code == 1
     assert "not implemented yet" in result.output
 
@@ -308,3 +309,130 @@ def test_no_record_flag(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_run_lookup_errors_exit_2(command: list[str]) -> None:
     result = runner.invoke(app, command)
     assert result.exit_code == 2
+
+
+def _fix_script() -> list[Any]:
+    return [
+        tool_response(
+            ToolCall(
+                id="e",
+                name="edit_file",
+                arguments={
+                    "path": "paginate.py",
+                    "old_text": "start = page * per_page",
+                    "new_text": "start = (page - 1) * per_page",
+                },
+            )
+        ),
+        tool_response(
+            ToolCall(
+                id="t",
+                name="run_shell",
+                arguments={"command": "python -m pytest -q -p no:cacheprovider"},
+            )
+        ),
+        text_response("Fixed the off-by-one."),
+    ]
+
+
+def test_replay_fork_diff_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_fake(monkeypatch, FakeProvider(_fix_script()))
+    monkeypatch.setattr(cli, "_make_approver", lambda: None)
+    original = runner.invoke(app, ["run", "fix the tests", "--repo", str(DEMO_REPO)])
+    assert original.exit_code == 0, original.output
+    parent = original.output.split("Recorded as ")[1].split()[0]
+
+    replayed = runner.invoke(app, ["replay", parent])
+    assert replayed.exit_code == 0, replayed.output
+    assert "✓" in replayed.output
+    assert "identical: 3 steps, 0 model calls" in replayed.output
+
+    files = runner.invoke(app, ["show", parent, "--step", "1", "--files"])
+    assert "Files changed in step 1" in files.output
+    assert "-    start = page * per_page" in files.output
+    assert "+    start = (page - 1) * per_page" in files.output
+    unchanged = runner.invoke(app, ["show", parent, "--step", "2", "--files"])
+    assert "(no file changes)" in unchanged.output
+
+    # fork at step 2 with another model: step 1 (the edit) is replayed, files restored
+    live = FakeProvider([text_response("Different model: looks fixed to me.")])
+    use_fake(monkeypatch, live)
+    forked = runner.invoke(app, ["fork", parent, "--at", "2", "-m", "openai:gpt-test"])
+    assert forked.exit_code == 0, forked.output
+    assert "Files restored to step 2" in forked.output
+    assert f"fork of {parent} at step 2" in forked.output
+    assert len(live.requests) == 1
+    child = forked.output.split("Recorded as ")[1].split()[0]
+    copies = sorted(
+        Path(forked.output.split("Files restored to step 2 in ")[1].split()[0]).glob("paginate.py")
+    )
+    assert "(page - 1) * per_page" in copies[0].read_text()
+
+    compared = runner.invoke(app, ["diff", parent, child])
+    assert compared.exit_code == 0, compared.output
+    assert "b is a fork of the other at step 2" in compared.output
+    assert "first differ at step 2" in compared.output
+    assert "◀ first difference" in compared.output
+
+
+def test_replay_reports_mismatch_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch, rewind_home: Path
+) -> None:
+    use_fake(
+        monkeypatch,
+        FakeProvider(
+            [
+                tool_response(ToolCall(id="a", name="calculator", arguments={"expression": "1+1"})),
+                text_response("2"),
+            ]
+        ),
+    )
+    run_id = runner.invoke(app, ["run", "add"]).output.split("Recorded as ")[1].split()[0]
+    log = rewind_home / "runs" / f"{run_id}.jsonl"
+    log.write_text(log.read_text().replace('"task":"add"', '"task":"subtract"', 1))
+    result = runner.invoke(app, ["replay", run_id])
+    assert result.exit_code == 1
+    assert "✗" in result.output
+    assert "diverged at step 1" in result.output
+    lenient = runner.invoke(app, ["replay", run_id, "--lenient"])
+    assert lenient.exit_code == 0
+    assert "drift" in lenient.output
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["fork", "last", "--at", "9"], "can't fork at step 9"),
+        (["fork", "nope", "--at", "1"], "No run matches"),
+        (["fork", "last", "--at", "1", "-m", "gpt-x"], "Prefix it"),
+        (["show", "last", "--files"], "--files needs --step"),
+        (["replay", "nope"], "No run matches"),
+    ],
+)
+def test_fork_and_replay_errors(
+    args: list[str], message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake(monkeypatch, FakeProvider([text_response("hi")]))
+    runner.invoke(app, ["run", "hi"])
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+
+
+def test_fork_of_run_without_repo_and_no_snapshot_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_fake(
+        monkeypatch,
+        FakeProvider(
+            [
+                tool_response(ToolCall(id="a", name="calculator", arguments={"expression": "2*3"})),
+                text_response("6"),
+            ]
+        ),
+    )
+    parent = runner.invoke(app, ["run", "times"]).output.split("Recorded as ")[1].split()[0]
+    no_files = runner.invoke(app, ["show", parent, "--step", "1", "--files"])
+    assert "No file snapshots" in no_files.output
+    use_fake(monkeypatch, FakeProvider([text_response("six")]))
+    forked = runner.invoke(app, ["fork", parent, "--at", "2"])
+    assert forked.exit_code == 0, forked.output
+    assert "Files restored" not in forked.output

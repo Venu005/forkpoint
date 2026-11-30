@@ -98,18 +98,19 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M4: Replay, fork, diff ⭐
 **Goal:** the headline feature. Spend extra care here.
 
-- [ ] **M4.1** `replay/cassette.py`: build a cassette from a run's events; request normalisation (sort keys, drop volatile fields like ids and timestamps) + SHA-256 hash.
-- [ ] **M4.2** `CassetteProvider` and `CassetteToolExecutor`: return recorded responses and results; in strict mode, raise `ReplayMismatch` with a readable diff of expected vs actual request.
-- [ ] **M4.3** Determinism helpers: frozen clock and seeded random during replay; record temperature and seed in `RunConfig`.
-- [ ] **M4.4** `rewind replay <id> [--strict|--lenient]`: re-run the loop from the cassette; print "identical ✓" or the first divergence.
-- [ ] **M4.4b** Workspace snapshots: after each step that changed files, commit the sandbox copy to `~/.rewind/workspaces/<run-id>/` and store the commit hash on the event; `rewind show --step N --files` shows the diff for that step.
-- [ ] **M4.5** `replay/fork.py`: restore the workspace snapshot at step N, replay steps `< N` from the cassette, then switch to live provider and tools with overrides (`--model`, `--prompt`, `--policy`); store `parent_run_id` + `fork_step`.
-- [ ] **M4.6** `replay/diff.py`: align two runs by step; report the first differing step, tool-call sequence differences, outcome, and token, cost and time deltas.
-- [ ] **M4.7** `rewind diff <a> <b>` with `rich` side-by-side output.
-- [ ] **M4.8** **Self-testing with replay:** record 5 real runs, commit them to `tests/fixtures/runs/`, and add a CI test that replays them strictly. Changing loop behaviour must break these tests on purpose.
-- [ ] **M4.9** Write `docs/replay.md`: how hashing works, strict vs lenient, known limits.
+- [x] **M4.1** `replay/cassette.py`: build a cassette from a run's events; request normalisation (sort keys, drop volatile fields like ids and timestamps) + SHA-256 hash.
+- [x] **M4.2** `CassetteProvider` and `CassetteToolExecutor`: return recorded responses and results; in strict mode, raise `ReplayMismatchError` with a readable diff of expected vs actual request.
+- [x] **M4.3** Determinism: no frozen clock or seed needed. Tools are never re-executed on replay, and current Claude models reject `temperature`. The wall-clock limit is disabled during replay, and runs it cut short match up to where the recording ends.
+- [x] **M4.4** `rewind replay <id> [--strict|--lenient]`: re-run the loop from the cassette; print "identical ✓" or the first divergence.
+- [x] **M4.4b** Workspace snapshots: after each step that changed files, commit the sandbox copy to `~/.rewind/workspaces/<run-id>/` and store the commit hash on the event; `rewind show --step N --files` shows the diff for that step.
+- [x] **M4.5** `replay/fork.py`: restore the workspace snapshot at step N, replay steps `< N` from the cassette, then switch to live provider and tools with overrides (`--model`, `--prompt`, `--policy`); store `parent_run_id` + `fork_step`.
+- [x] **M4.6** `replay/diff.py`: align two runs by step; report the first differing step, tool-call sequence differences, outcome, and token, cost and time deltas.
+- [x] **M4.7** `rewind diff <a> <b>` with `rich` side-by-side output.
+- [x] **M4.8** **Self-testing with replay:** 5 runs recorded through the real recorder (scripted model) and committed to `tests/fixtures/runs/`; CI replays them strictly. Verified: reversing tool-result order in the loop fails the parallel-calls fixture. `scripts/record_fixtures.py --live` adds real-Claude fixtures once an API key is available.
+- [x] **M4.9** Write `docs/replay.md`: how hashing works, strict vs lenient, known limits.
 
 **Done when:** replaying a recorded run makes zero network calls and matches exactly; forking a run at step 3 with a different model produces a new run that `rewind diff` compares sensibly.
+**Status:** done. See [replay.md](replay.md).
 **You learn:** determinism, the hard part of testing LLM systems. This is your best interview story.
 
 ---

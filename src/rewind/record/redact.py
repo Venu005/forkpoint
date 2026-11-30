@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -28,21 +29,33 @@ SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 class Redactor:
     """Replaces known secret values and secret-looking strings with ``[REDACTED]``."""
 
-    def __init__(self, secrets: Iterable[str] = ()) -> None:
-        """Redact the exact ``secrets`` given, plus :data:`SECRET_PATTERNS`."""
+    def __init__(
+        self, secrets: Iterable[str] = (), replacements: Mapping[str, str] | None = None
+    ) -> None:
+        """Redact the exact ``secrets`` given, plus :data:`SECRET_PATTERNS`.
+
+        ``replacements`` maps other text to substitutes, e.g. the home directory to ``~``
+        so shared traces don't reveal usernames.
+        """
         # Longest first, so a secret containing another is replaced whole.
         self._secrets = sorted(
             {s for s in secrets if len(s) >= _MIN_SECRET_LENGTH}, key=len, reverse=True
+        )
+        self._replacements = sorted(
+            ((old, new) for old, new in (replacements or {}).items() if len(old) > 1),
+            key=lambda item: len(item[0]),
+            reverse=True,
         )
 
     @classmethod
     def from_environment(
         cls, extra: Iterable[str] = (), environ: Mapping[str, str] | None = None
     ) -> Redactor:
-        """Collect values of env vars whose names look secret (``*_KEY``, ``*TOKEN*``...)."""
+        """Collect secret-looking env vars (``*_KEY``, ``*TOKEN*``...); home dir becomes ``~``."""
         env = os.environ if environ is None else environ
         found = [value for name, value in env.items() if _SECRET_NAME.search(name)]
-        return cls([*found, *extra])
+        home = env.get("HOME") or str(Path.home())
+        return cls([*found, *extra], replacements={home: "~"})
 
     def redact_text(self, text: str) -> str:
         """Redact one string."""
@@ -51,6 +64,8 @@ class Redactor:
                 text = text.replace(secret, REDACTED)
         for pattern in SECRET_PATTERNS:
             text = pattern.sub(REDACTED, text)
+        for old, new in self._replacements:
+            text = text.replace(old, new)
         return text
 
     def redact(self, value: Any) -> Any:

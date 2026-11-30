@@ -2,7 +2,7 @@
 
 **A flight recorder for AI agents.** An open-source agent harness where every run is recorded, can be replayed exactly, forked from any step, and checked in CI.
 
-> 🚧 Pre-alpha. Works today (M1–M3): an agent that edits and tests a project inside a sandbox behind a policy, with every run recorded (`rewind runs`, `rewind show`). Replay, fork and evals are next.
+> 🚧 Pre-alpha. Works today (M1–M4): an agent that edits and tests a project inside a sandbox behind a policy, with every run recorded, **replayable with zero model calls, forkable from any step, and diffable**. Evals and CI integration are next.
 
 - Design spec: [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md)
 - Task breakdown and milestones: [docs/tasks.md](docs/tasks.md)
@@ -20,7 +20,12 @@ Rewind copies the repo to a sandbox, lets the agent read, edit and run tests the
 ```bash
 uv run rewind runs          # every recorded run
 uv run rewind show last     # step by step: model replies, tool calls, policy decisions
+uv run rewind replay last   # same run through today's code, 0 model calls: identical?
+uv run rewind fork last --at 3 --model openai:gpt-example   # same history, new model from step 3
+uv run rewind diff <run-a> <run-b>                          # where did they go different ways?
 ```
+
+How replay works and its limits: [docs/replay.md](docs/replay.md).
 
 ## Planned
 

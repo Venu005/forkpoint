@@ -6,16 +6,20 @@ the policy gate. Each event is redacted, then appended to the run's log immediat
 
 from __future__ import annotations
 
+import logging
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from rewind import __version__
 from rewind.errors import ProviderError
 from rewind.loop import check_config, run_agent
 from rewind.record.events import Event, EventType, content_hash
+from rewind.replay.snapshot import SnapshotError, WorkspaceSnapshots, git_available
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
     from rewind.loop import LoopObserver, RunConfig, ToolExecutor
     from rewind.models import (
@@ -34,6 +38,32 @@ if TYPE_CHECKING:
     from rewind.record.redact import Redactor
     from rewind.record.store import RunStore
 
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Fingerprint:
+    """A request in its stored (redacted, JSON) form plus its hash."""
+
+    request_hash: str
+    messages: list[dict[str, Any]]
+    tools: list[dict[str, Any]]
+    config: dict[str, Any]
+
+
+def fingerprint_request(
+    messages: Sequence[Message],
+    tools: Sequence[ToolSpec],
+    config: GenerationConfig,
+    redactor: Redactor,
+) -> Fingerprint:
+    """The one definition of "the same request", shared by recording and replay."""
+    redacted = redactor.redact([m.model_dump(mode="json") for m in messages])
+    tool_specs = [t.model_dump(mode="json") for t in tools]
+    generation = config.model_dump(mode="json")
+    request_hash = content_hash({"messages": redacted, "tools": tool_specs, "config": generation})
+    return Fingerprint(request_hash, redacted, tool_specs, generation)
+
 
 def _elapsed_ms(start: float) -> int:
     return round((time.monotonic() - start) * 1000)
@@ -42,9 +72,19 @@ def _elapsed_ms(start: float) -> int:
 class Recorder:
     """Writes the events of one run to a :class:`RunStore`."""
 
-    def __init__(self, store: RunStore, run_id: str, redactor: Redactor) -> None:
-        """Record into ``run_id`` (already created in ``store``)."""
+    def __init__(
+        self,
+        store: RunStore,
+        run_id: str,
+        redactor: Redactor,
+        snapshots: WorkspaceSnapshots | None = None,
+    ) -> None:
+        """Record into ``run_id`` (already created in ``store``).
+
+        With ``snapshots``, the workspace is committed before every step and at the end.
+        """
         self.store = store
+        self.snapshots = snapshots
         self.run_id = run_id
         self.redactor = redactor
         self.step = 0
@@ -87,7 +127,18 @@ class Recorder:
             },
         )
 
-    def finish(self, result: RunResult) -> None:
+    async def take_snapshot(self, message: str) -> str | None:
+        """Snapshot the workspace; failures are logged and disable further snapshots."""
+        if self.snapshots is None:
+            return None
+        try:
+            return await self.snapshots.snapshot(message)
+        except SnapshotError as exc:
+            logger.warning("workspace snapshots disabled: %s", exc)
+            self.snapshots = None
+            return None
+
+    def finish(self, result: RunResult, snapshot: str | None = None) -> None:
         """Write ``run.end`` and the final summary row."""
         duration = time.monotonic() - self._started
         self.emit(
@@ -100,6 +151,7 @@ class Recorder:
                 "cost_usd": result.cost_usd,
                 "error": result.error,
                 "duration_s": round(duration, 3),
+                "workspace_snapshot": snapshot,
             },
         )
         self.store.finish_run(
@@ -135,25 +187,26 @@ class Recorder:
         return RecordingProvider(provider, self)
 
     def before_request(
-        self, messages: Sequence[Message], tools: Sequence[ToolSpec], config: GenerationConfig
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        config: GenerationConfig,
+        snapshot: str | None = None,
     ) -> int:
         """Write ``llm.request``: new messages only, tools when they change, and a hash."""
         self.step += 1
-        all_messages = self.redactor.redact([m.model_dump(mode="json") for m in messages])
-        tool_specs = [t.model_dump(mode="json") for t in tools]
-        generation = config.model_dump(mode="json")
-        tools_hash = content_hash(tool_specs)
+        fp = fingerprint_request(messages, tools, config, self.redactor)
+        tools_hash = content_hash(fp.tools)
         payload: dict[str, Any] = {
-            "request_hash": content_hash(
-                {"messages": all_messages, "tools": tool_specs, "config": generation}
-            ),
+            "request_hash": fp.request_hash,
             "message_count": len(messages),
-            "new_messages": all_messages[self._sent_messages :],
+            "new_messages": fp.messages[self._sent_messages :],
             "tools_hash": tools_hash,
-            "config": generation,
+            "config": fp.config,
+            "workspace_snapshot": snapshot,
         }
         if tools_hash != self._tools_hash:
-            payload["tools"] = tool_specs
+            payload["tools"] = fp.tools
             self._tools_hash = tools_hash
         self._sent_messages = len(messages)
         self._last_request_seq = self.emit(EventType.LLM_REQUEST, payload)
@@ -237,7 +290,8 @@ class RecordingProvider:
         config: GenerationConfig,
     ) -> ProviderResponse:
         """Record the request, call the real provider, record the outcome."""
-        request_seq = self.recorder.before_request(messages, tools, config)
+        snapshot = await self.recorder.take_snapshot(f"before step {self.recorder.step + 1}")
+        request_seq = self.recorder.before_request(messages, tools, config, snapshot)
         started = time.monotonic()
         try:
             response = await self.inner.complete(messages, tools, config)
@@ -284,21 +338,47 @@ async def run_recorded(
     repo: str | None = None,
     sandbox: str | None = None,
     workspace: str | None = None,
+    snapshot_root: Path | None = None,
+    parent_run_id: str | None = None,
+    fork_step: int | None = None,
 ) -> tuple[str, RunResult]:
     """Run the agent and record it. Returns ``(run_id, result)``.
 
-    An unexpected exception marks the run ``crashed`` and is re-raised.
+    With ``snapshot_root`` (a sandbox copy), the files are snapshotted before every step
+    so the run can be forked later. An unexpected exception marks the run ``crashed``
+    and is re-raised.
     """
     check_config(config, pricing)
     run = store.create_run(
-        task=task, model=config.model, repo=repo, sandbox=sandbox, workspace=workspace
+        task=task,
+        model=config.model,
+        repo=repo,
+        sandbox=sandbox,
+        workspace=workspace,
+        parent_run_id=parent_run_id,
+        fork_step=fork_step,
     )
-    recorder = Recorder(store, run.id, redactor)
+    snapshots = None
+    if snapshot_root is not None and git_available():
+        snapshots = WorkspaceSnapshots(snapshot_root, store.snapshot_dir(run.id))
+        try:
+            await snapshots.init()
+        except SnapshotError as exc:
+            logger.warning("workspace snapshots disabled: %s", exc)
+            snapshots = None
+    recorder = Recorder(store, run.id, redactor, snapshots)
     recorder.start(
         task=task,
         config=config,
         policy=policy,
-        extra={"repo": repo, "sandbox": sandbox, "workspace": workspace},
+        extra={
+            "repo": repo,
+            "sandbox": sandbox,
+            "workspace": workspace,
+            "snapshots": snapshots is not None,
+            "parent_run_id": parent_run_id,
+            "fork_step": fork_step,
+        },
     )
     if gate is not None:
         gate.listener = recorder.on_gate_record
@@ -314,5 +394,5 @@ async def run_recorded(
     except BaseException as exc:
         recorder.crash(exc)
         raise
-    recorder.finish(result)
+    recorder.finish(result, await recorder.take_snapshot("end of run"))
     return run.id, result
