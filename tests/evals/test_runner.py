@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from forkpoint.errors import ConfigError
+from forkpoint.errors import ConfigError, ProviderError
 from forkpoint.evals.baseline import Baseline, compare, make_baseline
 from forkpoint.evals.report import categorize, percentile, to_markdown
-from forkpoint.evals.runner import EvalOptions, eval_policy, run_suite
-from forkpoint.evals.task import load_suite
+from forkpoint.evals.runner import EvalOptions, JudgeUnavailableError, eval_policy, run_suite
+from forkpoint.evals.task import EvalTask, load_suite
 from forkpoint.models import GenerationConfig, Message, ProviderResponse, ToolCall, ToolSpec, Usage
 from forkpoint.providers.fake import text_response, tool_response
 from forkpoint.record.redact import Redactor
@@ -170,6 +170,8 @@ async def test_judge_checks_use_the_judge_model_and_add_its_cost(tmp_path: Path)
     judge = TaskAwareProvider({})
 
     async def verdict(messages, tools, config):  # type: ignore[no-untyped-def]
+        if '"reason": "ready"' in messages[0].text:  # the readiness check
+            return text_response('{"pass": true, "reason": "ready"}')
         assert "+    return a + b" in messages[0].text
         return text_response(
             '{"pass": true, "reason": "one-line fix"}', usage=Usage(input_tokens=1_000)
@@ -306,3 +308,66 @@ async def test_grading_works_even_without_python_on_path(
     )
     result = report.results[0]
     assert result.passed, result.checks
+
+
+def _judge_bench(tmp_path: Path) -> list[EvalTask]:
+    bench = make_bench(tmp_path / "bench")
+    (bench / "fix-add" / "task.yaml").write_text(
+        FIX_TASK + "  - type: llm_judge\n    rubric: Minimal fix?\n"
+    )
+    return load_suite(bench, task_glob="fix-*")
+
+
+async def test_an_unusable_judge_stops_the_suite_before_any_trial(tmp_path: Path) -> None:
+    agent = good()
+    judge = TaskAwareProvider({})
+
+    async def no_credentials(messages, tools, config):  # type: ignore[no-untyped-def]
+        raise ProviderError(
+            "No Anthropic credentials found.", provider="anthropic", retryable=False
+        )
+
+    judge.complete = no_credentials  # type: ignore[method-assign]
+    providers = {"openai:gpt-x": agent, "claude-opus-5-5": judge}
+    with pytest.raises(JudgeUnavailableError) as info:
+        await run_suite(
+            _judge_bench(tmp_path),
+            EvalOptions(models=["openai:gpt-x"], judge_model="claude-opus-5-5"),
+            provider_factory=providers.__getitem__,
+            sandboxes=tmp_path / "sb",
+        )
+    message = str(info.value)
+    assert "claude-opus-5-5" in message
+    assert "No Anthropic credentials found." in message
+    assert "--judge-model" in message
+    assert agent.calls == 0  # nothing was spent on trials
+
+
+async def test_a_check_that_errors_is_an_error_not_a_wrong_answer(tmp_path: Path) -> None:
+    judge = TaskAwareProvider({})
+    calls = {"n": 0}
+
+    async def flaky(messages, tools, config):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 1:  # the readiness check before the suite
+            return text_response('{"pass": true, "reason": "ready"}')
+        raise ProviderError("overloaded", provider="anthropic", retryable=False)
+
+    judge.complete = flaky  # type: ignore[method-assign]
+    providers = {"claude-opus-5-5": good(), "anthropic:claude-sonnet-5-5": judge}
+    report = await run_suite(
+        _judge_bench(tmp_path),
+        EvalOptions(models=["claude-opus-5-5"], judge_model="anthropic:claude-sonnet-5-5"),
+        provider_factory=providers.__getitem__,
+        sandboxes=tmp_path / "sb",
+    )
+    result = report.results[0]
+    assert not result.passed
+    assert result.failure == "error"
+    assert result.checks[-1].errored
+
+
+def test_categorize_only_blames_errored_checks_when_nothing_else_failed() -> None:
+    assert categorize(False, "completed", check_errored=True) == "error"
+    assert categorize(False, "completed") == "wrong"
+    assert categorize(True, "completed", check_errored=True) is None

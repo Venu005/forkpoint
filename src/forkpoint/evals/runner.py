@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from forkpoint.config import DEFAULT_JUDGE_MODEL
 from forkpoint.context.memory import with_project_notes
+from forkpoint.errors import ForkpointError, ProviderError
 from forkpoint.evals.checks import CheckContext, LLMJudge, run_checks
 from forkpoint.evals.report import CheckOutcome, EvalReport, TaskInfo, TrialResult, categorize
 from forkpoint.evals.task import LLMJudgeCheck
@@ -36,7 +38,9 @@ if TYPE_CHECKING:
     from forkpoint.record.store import RunStore
     from forkpoint.sandbox.shell import ShellRunner
 
-DEFAULT_JUDGE_MODEL = "claude-opus-5-5"
+
+class JudgeUnavailableError(ForkpointError):
+    """The suite has llm_judge checks, but the judge model can't be used."""
 
 
 def eval_policy() -> Policy:
@@ -94,6 +98,15 @@ async def run_suite(
         judge = LLMJudge(
             provider_factory(options.judge_model), parse_model(options.judge_model).model
         )
+        try:
+            await judge.check_ready()
+        except ProviderError as exc:
+            msg = (
+                f"These tasks have llm_judge checks, and the judge model {options.judge_model!r} "
+                f"can't be used: {exc}\nPick a judge you have access to with --judge-model "
+                "(for example --judge-model openai:<model>), or set judge_model in config.toml."
+            )
+            raise JudgeUnavailableError(msg) from exc
     deps = _Deps(
         providers={model: provider_factory(model) for model in options.models},
         judge=judge,
@@ -215,8 +228,15 @@ async def _run_trial(task: EvalTask, model: str, trial: int, deps: _Deps) -> Tri
         tokens=result.usage.total_tokens + ctx.judge_usage.total_tokens,
         cost_usd=_total_cost(result.cost_usd, ctx.judge_usage, deps),
         duration_s=time.monotonic() - started,
-        checks=[CheckOutcome(kind=o.kind, passed=o.passed, detail=o.detail) for o in outcomes],
-        failure=categorize(passed, result.stop_reason.value),
+        checks=[
+            CheckOutcome(kind=o.kind, passed=o.passed, detail=o.detail, errored=o.errored)
+            for o in outcomes
+        ],
+        failure=categorize(
+            passed,
+            result.stop_reason.value,
+            check_errored=all(o.errored for o in outcomes if not o.passed),
+        ),
         error=result.error,
     )
 

@@ -750,3 +750,64 @@ def test_demo_repo_notes_tell_the_agent_how_to_run_tests(monkeypatch: pytest.Mon
     result = runner.invoke(app, ["run", "fix it", "--repo", str(DEMO_REPO)])
     assert "Using project notes from FORKPOINT.md" in result.output
     assert "uvx pytest -q" in (provider.requests[0].config.system or "")
+
+
+def _judge_tasks(tmp_path: Path) -> Path:
+    bench = make_bench(tmp_path / "bench")
+    task = bench / "fix-add" / "task.yaml"
+    task.write_text(task.read_text() + "  - type: llm_judge\n    rubric: Minimal fix?\n")
+    return bench
+
+
+def test_eval_stops_early_when_the_judge_cannot_be_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    agent = good()
+
+    class NoKeyJudge:
+        name = "anthropic"
+
+        async def complete(self, *args: Any) -> Any:
+            raise ProviderError(
+                "No Anthropic credentials found.", provider="anthropic", retryable=False
+            )
+
+    def factory(ref: Any, settings: Any) -> Any:
+        return NoKeyJudge() if ref.provider == "anthropic" else agent
+
+    monkeypatch.setattr(cli, "create_provider", factory)
+    bench = _judge_tasks(tmp_path)
+    result = runner.invoke(app, ["eval", str(bench), "--models", "openai:gpt-x", "--no-record"])
+    assert result.exit_code == 2, result.output
+    assert "No Anthropic credentials found." in result.output
+    assert "--judge-model" in result.output
+    assert agent.calls == 0
+
+
+def test_eval_judge_model_comes_from_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, forkpoint_home: Path
+) -> None:
+    forkpoint_home.mkdir(parents=True)
+    (forkpoint_home / "config.toml").write_text('judge_model = "openai:judge-x"\n')
+    seen: list[str] = []
+
+    def factory(ref: Any, settings: Any) -> Any:
+        seen.append(ref.qualified)
+        if ref.model == "judge-x":
+            judge = good()
+
+            async def verdict(*args: Any) -> Any:
+                return text_response('{"pass": true, "reason": "fine"}')
+
+            judge.complete = verdict  # type: ignore[method-assign]
+            return judge
+        return good()
+
+    monkeypatch.setattr(cli, "create_provider", factory)
+    bench = _judge_tasks(tmp_path)
+    result = runner.invoke(
+        app, ["eval", str(bench), "--models", "openai:gpt-x", "--task", "fix-*", "--no-record"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "openai:judge-x" in seen
+    assert "anthropic:claude-opus-5-5" not in seen

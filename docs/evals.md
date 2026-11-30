@@ -38,10 +38,21 @@ checks:
 | `no_policy_violations` | no tool call was denied by the policy during the run |
 | `llm_judge` | a judge model says the work meets `rubric` (never the only check) |
 
-The judge (default `claude-opus-5-5`, `--judge-model` to change) gets the task, the final
-answer, the diff of the workspace against the fixture, and the rubric. It must reply with
+The judge (default `claude-opus-5-5`) gets the task, the final answer, the diff of the
+workspace against the fixture, and the rubric. It must reply with
 `{"pass": bool, "reason": "..."}`; anything else counts as a fail. Its cost is added to the
 trial's cost.
+
+**Choosing the judge.** Pass `--judge-model`, or set it once in `~/.forkpoint/config.toml`:
+
+```toml
+judge_model = "openai:<model>"   # for example, if you only have an OpenAI key
+```
+
+Prefer a strong model that isn't the one being evaluated, and keep the same judge across runs
+you compare. Before any trial starts, Forkpoint sends the judge one tiny request; if that fails
+(no key, unknown model), the eval stops right away instead of failing every judged task. A check
+that breaks on its own during a trial is reported as an `error`, not as a wrong answer.
 
 Evals run unattended, so they use the built-in policy with `run_shell: allow` (the deny list
 still applies). A task can bring its own `policy:` file.

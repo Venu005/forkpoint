@@ -48,6 +48,7 @@ Or save it in `~/.forkpoint/config.toml`:
 ```toml
 anthropic_api_key = "sk-ant-..."
 default_model = "claude-opus-5-5"      # the default
+# judge_model = "openai:<model>"       # grades llm_judge checks in evals (default: claude-opus-5-5)
 # openai_api_key = "sk-..."
 # ollama_host = "http://localhost:11434"
 ```
@@ -230,6 +231,7 @@ conventions.
 | You see | Fix |
 |---|---|
 | `No Anthropic credentials found` | Set `ANTHROPIC_API_KEY` (step 3). |
+| `the judge model 'claude-opus-5-5' can't be used` (from `forkpoint eval`) | Some benchmark tasks are graded by a judge model, Claude by default. Pass `--judge-model openai:<model>`, or set `judge_model` in `config.toml`. |
 | `Can't tell which provider serves 'x'` | Add a prefix: `openai:x` or `ollama:x`. |
 | `Not run: … no one is available to approve it` | That command needed approval, but there was no terminal to answer in. Run in a normal terminal, or allow it in a `--policy` file. |
 | The agent's commands say `python: command not found` or `No module named pytest` | The agent uses your shell's PATH, like any command you run. Activate your project's environment before running Forkpoint (for example `source .venv/bin/activate`), or add a `FORKPOINT.md` that says how to run the tests (for example ``Run the tests with `uv run pytest` ``). The demo repo's notes tell the agent to use `uvx pytest -q`. Evals don't need this: grading always uses Forkpoint's own Python. |

@@ -25,7 +25,7 @@ from forkpoint.context.memory import load_project_notes, with_project_notes
 from forkpoint.errors import ConfigError, ForkpointError, UnknownModelError
 from forkpoint.evals.baseline import Baseline, compare, make_baseline
 from forkpoint.evals.report import to_markdown
-from forkpoint.evals.runner import DEFAULT_JUDGE_MODEL, EvalOptions, run_suite
+from forkpoint.evals.runner import EvalOptions, JudgeUnavailableError, run_suite
 from forkpoint.evals.task import load_suite
 from forkpoint.loop import LoopObserver, RunConfig, check_config, run_agent
 from forkpoint.mcp_server.server import build_server
@@ -593,8 +593,9 @@ def eval_command(
     ] = None,
     sandbox: Annotated[str, typer.Option(help="workdir (default) or docker.")] = "workdir",
     judge_model: Annotated[
-        str, typer.Option(help="Model for llm_judge checks.")
-    ] = DEFAULT_JUDGE_MODEL,
+        str | None,
+        typer.Option(help="Model for llm_judge checks (default: judge_model in config.toml)."),
+    ] = None,
     output: Annotated[
         Path | None, typer.Option(help="Folder for report.md and report.json.")
     ] = None,
@@ -615,6 +616,7 @@ def eval_command(
     """Run an eval suite and report pass rates; exit 1 on a baseline regression."""
     settings: Settings = ctx.obj
     model_list = [m.strip() for m in (models or settings.default_model).split(",") if m.strip()]
+    judge_model = judge_model or settings.judge_model
     try:
         tasks = load_suite(bench, task_glob=task, tags=set(tag) if tag else None)
         _choice(sandbox, ("workdir", "docker"), "--sandbox")
@@ -641,25 +643,29 @@ def eval_command(
         )
 
     store = RunStore(settings.home) if record else None
-    report = asyncio.run(
-        run_suite(
-            tasks,
-            EvalOptions(
-                models=model_list,
-                trials=trials,
-                concurrency=concurrency,
-                sandbox=sandbox,
-                judge_model=judge_model,
-            ),
-            provider_factory=lambda model: create_provider(parse_model(model), settings),
-            sandboxes=settings.home / "sandboxes",
-            store=store,
-            redactor=_redactor(settings) if record else None,
-            pricing=settings.pricing,
-            suite_name=bench.resolve().name,
-            on_trial=progress,
+    try:
+        report = asyncio.run(
+            run_suite(
+                tasks,
+                EvalOptions(
+                    models=model_list,
+                    trials=trials,
+                    concurrency=concurrency,
+                    sandbox=sandbox,
+                    judge_model=judge_model,
+                ),
+                provider_factory=lambda model: create_provider(parse_model(model), settings),
+                sandboxes=settings.home / "sandboxes",
+                store=store,
+                redactor=_redactor(settings) if record else None,
+                pricing=settings.pricing,
+                suite_name=bench.resolve().name,
+                on_trial=progress,
+            )
         )
-    )
+    except JudgeUnavailableError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
+        raise typer.Exit(code=2) from exc
     if store is not None:
         _auto_export(settings, store, [r.run_id for r in report.results if r.run_id])
     comparison = compare(report, baseline, fail_under) if baseline else None

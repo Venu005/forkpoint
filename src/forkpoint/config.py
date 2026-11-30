@@ -23,9 +23,17 @@ from forkpoint.providers.pricing import ModelPrice
 if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
 
-__all__ = ["CONFIG_FILENAME", "DEFAULT_MODEL", "ConfigError", "Settings", "load_settings"]
+__all__ = [
+    "CONFIG_FILENAME",
+    "DEFAULT_JUDGE_MODEL",
+    "DEFAULT_MODEL",
+    "ConfigError",
+    "Settings",
+    "load_settings",
+]
 
 DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_JUDGE_MODEL = "claude-opus-5-5"  # grades llm_judge checks in evals
 CONFIG_FILENAME = "config.toml"
 
 
@@ -62,6 +70,7 @@ class Settings(BaseSettings):
 
     home: Path = Field(default_factory=forkpoint_home)
     default_model: str = DEFAULT_MODEL
+    judge_model: str = DEFAULT_JUDGE_MODEL
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="anthropic_api_key")
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="openai_api_key")
     ollama_host: str = Field(default="http://localhost:11434", validation_alias="ollama_host")

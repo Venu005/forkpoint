@@ -48,6 +48,7 @@ class CheckResult:
     kind: str
     passed: bool
     detail: str = ""
+    errored: bool = False  # the check itself broke, so it says nothing about the agent
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,11 @@ class LLMJudge:
         self.config = GenerationConfig(
             model=model, system=JUDGE_SYSTEM, max_tokens=max_tokens, effort="medium"
         )
+
+    async def check_ready(self) -> None:
+        """Make one tiny request so a missing key or bad model fails before any trial runs."""
+        probe = Message.user('Reply with only this JSON: {"pass": true, "reason": "ready"}')
+        await self.provider.complete([probe], [], self.config)
 
     async def judge(self, *, task: str, answer: str, diff: str, rubric: str) -> JudgeVerdict:
         """Ask the judge; provider errors propagate to the caller."""
@@ -160,7 +166,9 @@ async def run_check(check: Check, ctx: CheckContext) -> CheckResult:
     try:
         return await _run(check, ctx)
     except Exception as exc:  # a broken check must fail, never crash the suite
-        return CheckResult(check.type, False, f"check errored: {type(exc).__name__}: {exc}")
+        return CheckResult(
+            check.type, False, f"check errored: {type(exc).__name__}: {exc}", errored=True
+        )
 
 
 async def _run(check: Check, ctx: CheckContext) -> CheckResult:
@@ -216,7 +224,7 @@ async def _run(check: Check, ctx: CheckContext) -> CheckResult:
             return CheckResult("no_policy_violations", not denied, detail)
         case LLMJudgeCheck():
             if ctx.judge is None:
-                return CheckResult("llm_judge", False, "no judge configured")
+                return CheckResult("llm_judge", False, "no judge configured", errored=True)
             diff = workspace_diff(ctx.fixture, ctx.workspace) if ctx.fixture else ""
             verdict = await ctx.judge.judge(
                 task=ctx.task_prompt, answer=ctx.final_text, diff=diff, rubric=check.rubric

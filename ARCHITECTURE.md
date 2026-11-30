@@ -84,6 +84,7 @@ Agent loop → providers / tools / context → recorder → run store → replay
 |---|---|---|---|
 | Data directory | `FORKPOINT_HOME` | n/a | `~/.forkpoint` |
 | Default model | `FORKPOINT_DEFAULT_MODEL` | `default_model` | `claude-opus-5-5` |
+| Eval judge model | `FORKPOINT_JUDGE_MODEL` | `judge_model` | `claude-opus-5-5` |
 | Anthropic key | `ANTHROPIC_API_KEY` | `anthropic_api_key` | none |
 | OpenAI key | `OPENAI_API_KEY` | `openai_api_key` | none |
 | Ollama host | `OLLAMA_HOST` | `ollama_host` | `http://localhost:11434` |

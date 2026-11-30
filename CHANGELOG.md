@@ -45,6 +45,7 @@ All notable changes to this project are documented here. The format follows
 - M0: package scaffold, `forkpoint` CLI skeleton, settings loading, CI.
 
 ### Fixed
+- Evals with `llm_judge` checks counted a judge that couldn't be reached (for example no Anthropic key while evaluating OpenAI models) as the agent's wrong answer. The judge is now checked with one tiny request before any trial runs, and the eval stops with a clear message if it can't be used. A check that breaks on its own is categorised as `error`, not `wrong`. The judge can be set once with `judge_model` in `config.toml` (or `FORKPOINT_JUDGE_MODEL`).
 - Eval results depended on the user's PATH: with a global install, checks failed with `python: command not found`. The agent and the grader now use Forkpoint's own Python (pytest is now a dependency), and grading always runs on the host.
 - Square brackets in tool output, approval prompts and error messages were swallowed as terminal style tags (e.g. `list[str]` showed as `list`, and the prompt as `Allow? es / o / lways`).
 - The demo repo's `FORKPOINT.md` tells the agent how to run its tests; `uvx pytest` is on the default shell allowlist.

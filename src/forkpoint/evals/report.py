@@ -13,15 +13,21 @@ FailureCategory = Literal["wrong", "budget", "error", "refusal", "crash"]
 BUDGET_STOPS = frozenset({"max_steps", "max_cost", "max_time", "token_budget", "max_tokens"})
 
 
-def categorize(passed: bool, stop_reason: str) -> FailureCategory | None:
-    """Why a trial failed: ran out of budget, errored, refused, or got it wrong."""
+def categorize(
+    passed: bool, stop_reason: str, *, check_errored: bool = False
+) -> FailureCategory | None:
+    """Why a trial failed: ran out of budget, errored, refused, or got it wrong.
+
+    ``check_errored`` means every failing check broke on its own (for example the judge
+    couldn't be reached), so the failure says nothing about the agent.
+    """
     if passed:
         return None
     if stop_reason in BUDGET_STOPS:
         return "budget"
     if stop_reason == "refusal":
         return "refusal"
-    if stop_reason in {"error", "crashed"}:
+    if stop_reason in {"error", "crashed"} or check_errored:
         return "error"
     return "wrong"
 
@@ -34,6 +40,7 @@ class CheckOutcome(BaseModel):
     kind: str
     passed: bool
     detail: str = ""
+    errored: bool = False
 
 
 class TrialResult(BaseModel):
