@@ -1,0 +1,15 @@
+id: implement-topo-sort
+difficulty: hard
+tags:
+- python
+- feature
+- algorithms
+prompt: Implement build_order() in deps.py so the tests pass.
+budget:
+  max_steps: 40
+  max_time_seconds: 900
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

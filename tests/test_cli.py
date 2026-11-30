@@ -11,6 +11,7 @@ from rewind.cli import STUB_COMMANDS, app
 from rewind.errors import ProviderError
 from rewind.models import ToolCall, Usage
 from rewind.providers.fake import FakeProvider, text_response, tool_response
+from tests.evals.test_runner import bad, good, make_bench
 
 runner = CliRunner()
 
@@ -18,7 +19,7 @@ V1_COMMANDS = ["run", "runs", "show", "replay", "fork", "diff", "eval", "export"
 
 
 def test_stub_list_matches_spec() -> None:
-    built = {"run", "runs", "show", "export", "replay", "fork", "diff"}
+    built = {"run", "runs", "show", "export", "replay", "fork", "diff", "eval"}
     assert built | set(STUB_COMMANDS) == set(V1_COMMANDS)
 
 
@@ -534,5 +535,67 @@ def test_bad_mcp_config_exit_2(
     config.write_text(content)
     use_fake(monkeypatch, FakeProvider([text_response("x")]))
     result = runner.invoke(app, ["run", "x", "--mcp-config", str(config)])
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+
+
+def test_eval_command_reports_saves_baseline_and_gates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bench = make_bench(tmp_path / "bench")
+    current = {"provider": good()}
+    monkeypatch.setattr(cli, "create_provider", lambda ref, settings: current["provider"])
+    out, baseline, summary = tmp_path / "out", tmp_path / "baseline.json", tmp_path / "summary.md"
+
+    first = runner.invoke(
+        app,
+        [
+            "eval",
+            str(bench),
+            "--trials",
+            "2",
+            "--output",
+            str(out),
+            "--save-baseline",
+            str(baseline),
+        ],
+    )
+    assert first.exit_code == 0, first.output
+    assert "✓ fix-add · claude-opus-5-5 · trial 1" in first.output
+    assert (out / "report.md").read_text().startswith("## Rewind eval: bench")
+    assert json.loads((out / "report.json").read_text())["trials"] == 2
+    assert json.loads(baseline.read_text())["models"]["claude-opus-5-5"]["pass_rate"] == 100.0
+    assert "completed" in runner.invoke(app, ["runs"]).output  # trials were recorded
+
+    current["provider"] = bad()
+    second = runner.invoke(
+        app,
+        [
+            "eval",
+            str(bench),
+            "--compare",
+            str(baseline),
+            "--summary-file",
+            str(summary),
+            "--no-record",
+        ],
+    )
+    assert second.exit_code == 1, second.output
+    assert "regressed" in second.output
+    assert "❌ regression" in summary.read_text()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["eval", "/no/such/bench"], "no eval tasks"),
+        (["eval", "BENCH", "--models", "gpt-x"], "Prefix it"),
+        (["eval", "BENCH", "--sandbox", "vm"], "--sandbox must be"),
+        (["eval", "BENCH", "--compare", "/no/baseline.json"], "cannot use baseline"),
+    ],
+)
+def test_eval_command_errors(tmp_path: Path, args: list[str], message: str) -> None:
+    bench = make_bench(tmp_path / "bench")
+    result = runner.invoke(app, [str(bench) if a == "BENCH" else a for a in args])
     assert result.exit_code == 2, result.output
     assert message in result.output

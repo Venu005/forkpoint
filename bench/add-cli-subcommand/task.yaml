@@ -1,0 +1,16 @@
+id: add-cli-subcommand
+difficulty: hard
+tags:
+- python
+- feature
+- cli
+prompt: Add a `stats` subcommand to notes_cli.py as described in README.md, so tests/test_stats.py passes.
+  Keep the existing subcommands working.
+budget:
+  max_steps: 40
+  max_time_seconds: 900
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

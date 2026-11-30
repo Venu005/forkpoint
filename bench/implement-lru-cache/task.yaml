@@ -1,0 +1,15 @@
+id: implement-lru-cache
+difficulty: hard
+tags:
+- python
+- feature
+- data-structures
+prompt: Implement LRUCache in lru.py so the tests pass. get and put should be O(1).
+budget:
+  max_steps: 40
+  max_time_seconds: 900
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

@@ -1,0 +1,18 @@
+id: qa-explain-failing-test
+difficulty: medium
+tags:
+- python
+- read-only
+prompt: One test in this project fails. Explain the root cause in one or two sentences. Don't modify any
+  files.
+budget:
+  max_steps: 25
+  max_time_seconds: 600
+checks:
+- type: regex_output
+  pattern: //|floor division|integer division
+- type: file_unchanged
+  path: .
+- type: llm_judge
+  rubric: The answer identifies that average() uses floor division (//), which drops the fractional part,
+    as the root cause; it does not claim to have changed files.

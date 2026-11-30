@@ -1,0 +1,20 @@
+id: implement-expression-eval
+difficulty: hard
+tags:
+- python
+- feature
+- parsing
+prompt: 'Implement evaluate() in calc.py: an arithmetic evaluator with + - * /, parentheses, unary minus
+  and correct precedence. Don''t use eval() or exec(). Make the tests pass.'
+budget:
+  max_steps: 40
+  max_time_seconds: 900
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests
+- type: file_contains
+  path: calc.py
+  pattern: \b(eval|exec)\s*\(
+  negate: true

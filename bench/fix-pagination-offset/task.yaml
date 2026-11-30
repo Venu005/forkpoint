@@ -1,0 +1,14 @@
+id: fix-pagination-offset
+difficulty: easy
+tags:
+- python
+- bugfix
+prompt: The tests in tests/test_paginate.py fail. Find and fix the bug in the code (not the tests).
+budget:
+  max_steps: 15
+  max_time_seconds: 600
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

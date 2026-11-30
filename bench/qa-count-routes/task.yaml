@@ -1,0 +1,19 @@
+id: qa-count-routes
+difficulty: easy
+tags:
+- python
+- read-only
+prompt: How many routes does app.py register, and what are their paths? Answer the question; don't modify
+  any files.
+budget:
+  max_steps: 15
+  max_time_seconds: 600
+checks:
+- type: regex_output
+  pattern: \b(4|four)\b
+- type: regex_output
+  pattern: /health
+- type: regex_output
+  pattern: /orders/<int:order_id>|/orders/\{?order_id\}?|/orders/<order_id>
+- type: file_unchanged
+  path: .

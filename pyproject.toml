@@ -57,6 +57,9 @@ dev = [
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
+# Benchmark fixtures are deliberately buggy code for agents to fix.
+extend-exclude = ["bench"]
+force-exclude = true  # also when pre-commit passes file names explicitly
 
 [tool.ruff.lint]
 select = [

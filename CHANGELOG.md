@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M6: `rewind eval` with task.yaml format, 7 check types, LLM judge, per-model metrics (pass rate, pass^k, pass@k, cost, latency), Markdown/JSON reports, baselines and `--fail-under` regression gate.
+- M6: 30-task benchmark with reference solutions, validated in CI (fails untouched, passes solved).
+- M6: reusable GitHub Action (`action/`) and an eval workflow that comments on PRs.
 - M5: compaction — older turns summarized near the context limit, shaped for current Claude models' history-editing check; recorded and replayable.
 - M5: `REWIND.md` / `AGENTS.md` project notes added to the system prompt.
 - M5: MCP client (stdio + streamable HTTP) with `--mcp-config`; MCP tools policed, recorded and replayed like built-ins; policy tool-name globs.

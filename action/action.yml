@@ -1,0 +1,108 @@
+name: Rewind eval
+description: Run a Rewind eval suite on a pull request, post the results, and fail if agent quality regresses.
+author: Venu005
+branding:
+  icon: rotate-ccw
+  color: purple
+
+inputs:
+  bench:
+    description: Task folder (or a single task) to evaluate.
+    default: bench
+  models:
+    description: Comma-separated models, e.g. "claude-opus-5-5,openai:gpt-example".
+    default: claude-opus-5-5
+  trials:
+    description: Runs per task per model.
+    default: "1"
+  tag:
+    description: Only run tasks with this tag (empty = all tasks).
+    default: ""
+  baseline:
+    description: Baseline JSON to compare against. Skipped if the file doesn't exist.
+    default: ""
+  fail-under:
+    description: Fail if a model's pass rate drops more than this many points.
+    default: "5"
+  judge-model:
+    description: Model used for llm_judge checks.
+    default: claude-opus-5-5
+  anthropic-api-key:
+    description: Anthropic API key.
+    required: false
+  openai-api-key:
+    description: OpenAI API key.
+    required: false
+  comment:
+    description: Post (or update) a pull request comment with the results.
+    default: "true"
+  github-token:
+    description: Token used to comment on the pull request.
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path to the Markdown report.
+    value: rewind-eval/report.md
+  exit-code:
+    description: 0 when there was no regression, 1 on regression, 2 on configuration errors.
+    value: ${{ steps.eval.outputs.exit_code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+    - name: Install Rewind
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: uv tool install "$ACTION_PATH/.."
+
+    - name: Run eval
+      id: eval
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        BENCH: ${{ inputs.bench }}
+        MODELS: ${{ inputs.models }}
+        TRIALS: ${{ inputs.trials }}
+        TAG: ${{ inputs.tag }}
+        BASELINE: ${{ inputs.baseline }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
+        JUDGE_MODEL: ${{ inputs.judge-model }}
+      run: |
+        set +e
+        args=(eval "$BENCH" --models "$MODELS" --trials "$TRIALS" --judge-model "$JUDGE_MODEL"
+              --output rewind-eval --summary-file rewind-eval/summary.md --no-record)
+        if [ -n "$TAG" ]; then args+=(--tag "$TAG"); fi
+        if [ -n "$BASELINE" ] && [ -f "$BASELINE" ]; then
+          args+=(--compare "$BASELINE" --fail-under "$FAIL_UNDER")
+        elif [ -n "$BASELINE" ]; then
+          echo "::notice::Baseline $BASELINE not found; reporting without a regression gate."
+        fi
+        rewind "${args[@]}"
+        code=$?
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f rewind-eval/summary.md ]; then cat rewind-eval/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+        exit 0
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && hashFiles('rewind-eval/summary.md') != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        gh pr comment "$PR_NUMBER" --body-file rewind-eval/summary.md --edit-last --create-if-none \
+          || gh pr comment "$PR_NUMBER" --body-file rewind-eval/summary.md
+
+    - name: Fail on regression
+      if: steps.eval.outputs.exit_code != '0'
+      shell: bash
+      env:
+        CODE: ${{ steps.eval.outputs.exit_code }}
+      run: |
+        echo "::error::Rewind eval exited with $CODE (1 = agent quality regressed against the baseline)."
+        exit "$CODE"

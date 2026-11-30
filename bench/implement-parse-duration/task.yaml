@@ -1,0 +1,14 @@
+id: implement-parse-duration
+difficulty: medium
+tags:
+- python
+- feature
+prompt: Implement parse_duration() in duration.py so the tests pass.
+budget:
+  max_steps: 25
+  max_time_seconds: 600
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

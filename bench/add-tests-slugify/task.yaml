@@ -1,0 +1,22 @@
+id: add-tests-slugify
+difficulty: medium
+tags:
+- python
+- tests
+prompt: 'slugify() has no tests. Write tests in tests/test_slugify.py that would catch bugs in it: lower-casing,
+  turning spaces into single dashes, dropping punctuation, and trimming dashes. Don''t change slugify.py
+  or check_mutants.py.'
+budget:
+  max_steps: 25
+  max_time_seconds: 600
+checks:
+- type: file_exists
+  path: tests/test_slugify.py
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: command
+  run: python check_mutants.py
+- type: file_unchanged
+  path: slugify.py
+- type: file_unchanged
+  path: check_mutants.py

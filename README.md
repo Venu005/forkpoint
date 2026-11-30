@@ -2,7 +2,7 @@
 
 **A flight recorder for AI agents.** An open-source agent harness where every run is recorded, can be replayed exactly, forked from any step, and checked in CI.
 
-> 🚧 Pre-alpha. Works today (M1–M5): an agent that edits and tests a project inside a sandbox behind a policy, uses tools from MCP servers, survives long tasks with compaction, and records every run, **replayable with zero model calls, forkable from any step, and diffable**. Evals and CI integration are next.
+> 🚧 Pre-alpha. Works today (M1–M6): an agent that edits and tests a project inside a sandbox behind a policy, uses tools from MCP servers, survives long tasks with compaction, and records every run, **replayable with zero model calls, forkable from any step, and diffable**, plus **evals with a 30-task benchmark and a GitHub Action that blocks quality regressions**.
 
 - Design spec: [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md)
 - Task breakdown and milestones: [docs/tasks.md](docs/tasks.md)
@@ -24,6 +24,15 @@ uv run rewind replay last   # same run through today's code, 0 model calls: iden
 uv run rewind fork last --at 3 --model openai:gpt-example   # same history, new model from step 3
 uv run rewind diff <run-a> <run-b>                          # where did they go different ways?
 ```
+
+Evals:
+
+```bash
+uv run rewind eval bench/ --models claude-opus-5-5 --trials 3 --output results/
+uv run rewind eval bench/ --compare bench/baseline.json --fail-under 5   # exit 1 on regression
+```
+
+The 30-task benchmark, metrics (pass rate, pass^k, pass@k) and the CI Action: [docs/evals.md](docs/evals.md).
 
 How replay works and its limits: [docs/replay.md](docs/replay.md). Compaction, project notes (`REWIND.md`) and MCP servers (`--mcp-config`): [docs/context-and-mcp.md](docs/context-and-mcp.md).
 

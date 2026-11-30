@@ -1,0 +1,14 @@
+id: fix-greeting-format
+difficulty: easy
+tags:
+- python
+- bugfix
+prompt: greet() produces badly formatted greetings. Make the tests pass.
+budget:
+  max_steps: 15
+  max_time_seconds: 600
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

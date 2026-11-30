@@ -1,0 +1,24 @@
+id: refactor-extract-helper
+difficulty: medium
+tags:
+- python
+- refactor
+prompt: clean_title() and clean_tag() duplicate the same normalisation logic. Extract it into a private
+  helper named _normalize() that both use, without changing behaviour.
+budget:
+  max_steps: 25
+  max_time_seconds: 600
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests
+- type: file_contains
+  path: textutil.py
+  pattern: ^def _normalize\(
+- type: file_contains
+  path: textutil.py
+  pattern: (?s)def clean_title.*_normalize\(.*def clean_tag.*_normalize\(
+- type: llm_judge
+  rubric: Both clean_title and clean_tag call a shared _normalize helper, the duplicated logic is gone,
+    and behaviour is unchanged.

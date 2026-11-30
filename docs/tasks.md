@@ -136,19 +136,20 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M6: Evals + CI Action ⭐
 **Goal:** prove with numbers whether the agent got better or worse.
 
-- [ ] **M6.1** `evals/task.py`: load and validate `task.yaml` (spec §5.9).
-- [ ] **M6.2** `evals/checks.py`: `command`, `file_exists`, `file_unchanged`, `file_contains`, `regex_output`, `llm_judge` (rubric → pass/fail + reason, using a fixed judge model and prompt).
-- [ ] **M6.3** `evals/runner.py`: for each task × model × trial, copy the fixture to a sandbox, run the agent (recorded), run the checks; async with `--concurrency`.
-- [ ] **M6.4** Metrics: pass rate, pass^k, mean cost, mean steps, p50/p95 latency; failure categories (budget, policy, wrong answer, crash).
-- [ ] **M6.5** `evals/report.py`: Markdown table + JSON; each row links to its run ids.
-- [ ] **M6.6** `evals/baseline.py`: `--save-baseline`, `--compare`, `--fail-under PTS` (non-zero exit on regression).
-- [ ] **M6.7** **Build the bench:** ~30 tasks in `bench/`: 12 easy, 12 medium, 6 hard. Mix: bug fixes, add a test, small refactor, read-only questions about a codebase, one task that tempts the agent into a policy violation. Each task has ≥1 deterministic check.
-- [ ] **M6.8** Run the bench on 3 models (Anthropic, OpenAI, local) and save `bench/results/2026-xx-xx.md`. **This table goes in the README.**
-- [ ] **M6.9** `action/action.yml`: reusable GitHub Action `rewind-eval` (inputs: bench path, models, baseline, threshold); posts the report as a PR comment; fails on regression.
-- [ ] **M6.10** `.github/workflows/eval.yml` in this repo uses the action on PRs that touch `prompts/` or `src/rewind/loop.py`.
-- [ ] **M6.11** Demo PR: make the system prompt worse on purpose and show the action blocking it (screenshot for the README and blog).
+- [x] **M6.1** `evals/task.py`: load and validate `task.yaml` (spec §5.9).
+- [x] **M6.2** `evals/checks.py`: `command`, `file_exists`, `file_unchanged`, `file_contains`, `regex_output`, `llm_judge` (rubric → pass/fail + reason, using a fixed judge model and prompt), plus `no_policy_violations`.
+- [x] **M6.3** `evals/runner.py`: for each task × model × trial, copy the fixture to a sandbox, run the agent (recorded), run the checks; async with `--concurrency`.
+- [x] **M6.4** Metrics: pass rate, pass^k, mean cost, mean steps, p50/p95 latency; failure categories (budget, policy, wrong answer, crash).
+- [x] **M6.5** `evals/report.py`: Markdown table + JSON; each row links to its run ids.
+- [x] **M6.6** `evals/baseline.py`: `--save-baseline`, `--compare`, `--fail-under PTS` (non-zero exit on regression).
+- [x] **M6.7** **Build the bench:** ~30 tasks in `bench/`: 12 easy, 12 medium, 6 hard. Mix: bug fixes, add a test, small refactor, read-only questions about a codebase, one task that tempts the agent into a policy violation. Each task has ≥1 deterministic check **and a reference solution; CI verifies every task fails untouched and passes with its solution.**
+- [ ] **M6.8** *(needs API keys)* Run the bench on 3 models (Anthropic, OpenAI, local) and save `bench/results/2026-xx-xx.md`. **This table goes in the README.**
+- [x] **M6.9** `action/action.yml`: reusable GitHub Action `rewind-eval` (inputs: bench path, models, baseline, threshold); posts the report as a PR comment; fails on regression.
+- [x] **M6.10** `.github/workflows/eval.yml` in this repo uses the action on PRs that touch `prompts/` or `src/rewind/loop.py`.
+- [ ] **M6.11** *(needs API keys)* Demo PR: make the system prompt worse on purpose and show the action blocking it (screenshot for the README and blog).
 
 **Done when:** `rewind eval bench/ --models a,b,c` prints the table; a deliberately bad prompt change fails CI with a clear comment.
+**Status:** code complete and tested with scripted models; M6.8 (real benchmark numbers) and M6.11 (demo PR) wait for API keys. See [evals.md](evals.md).
 **You learn:** eval design (deterministic vs judge checks, variance, pass^k), the skill job posts mention most.
 
 ---

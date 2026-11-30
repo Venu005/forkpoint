@@ -1,0 +1,16 @@
+id: implement-schema-validator
+difficulty: hard
+tags:
+- python
+- feature
+- validation
+prompt: 'Implement validate() in schema.py: a small JSON-schema-like validator as described in its docstring.
+  Make the tests pass.'
+budget:
+  max_steps: 40
+  max_time_seconds: 900
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

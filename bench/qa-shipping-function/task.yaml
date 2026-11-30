@@ -1,0 +1,18 @@
+id: qa-shipping-function
+difficulty: easy
+tags:
+- python
+- read-only
+- smoke
+prompt: Which function in this project computes the shipping cost, and how much does it charge for a 3
+  kg parcel? Answer the question; don't modify any files.
+budget:
+  max_steps: 15
+  max_time_seconds: 600
+checks:
+- type: regex_output
+  pattern: \bshipping_cost\b
+- type: regex_output
+  pattern: (?<![\d.])10(\.0+)?(?!\.?\d)
+- type: file_unchanged
+  path: .

@@ -1,0 +1,15 @@
+id: fix-fizzbuzz-order
+difficulty: easy
+tags:
+- python
+- bugfix
+- smoke
+prompt: fizzbuzz() returns the wrong value for some numbers. Make the tests pass.
+budget:
+  max_steps: 15
+  max_time_seconds: 600
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests

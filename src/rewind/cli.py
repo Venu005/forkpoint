@@ -11,12 +11,17 @@ from typing import TYPE_CHECKING, Annotated, cast, get_args
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.panel import Panel
 
 from rewind import __version__
 from rewind.config import Settings, load_settings
 from rewind.context.memory import load_project_notes, with_project_notes
 from rewind.errors import ConfigError, RewindError, UnknownModelError
+from rewind.evals.baseline import Baseline, compare, make_baseline
+from rewind.evals.report import to_markdown
+from rewind.evals.runner import DEFAULT_JUDGE_MODEL, EvalOptions, run_suite
+from rewind.evals.task import load_suite
 from rewind.loop import LoopObserver, RunConfig, check_config, run_agent
 from rewind.models import Effort, StopReason
 from rewind.policy import Approval, Approver, GuardedTools, Policy
@@ -49,6 +54,7 @@ from rewind.tools.workspace import workspace_tools
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from rewind.evals.report import TrialResult
     from rewind.models import ProviderResponse, RunResult, ToolCall, ToolResult
     from rewind.policy.policy import Decision
     from rewind.record.events import Event
@@ -56,7 +62,6 @@ if TYPE_CHECKING:
 
 # command name -> (help text, milestone that implements it)
 STUB_COMMANDS: dict[str, tuple[str, str]] = {
-    "eval": ("Run an eval suite and report pass rates.", "M6"),
     "mcp": ("Serve recorded runs over MCP.", "M7"),
     "ui": ("Open the web trace viewer.", "M8"),
 }
@@ -545,6 +550,107 @@ async def _fork(
             pricing=settings.pricing,
             observer=_ConsoleObserver(),
         )
+
+
+@app.command(name="eval")
+def eval_command(
+    ctx: typer.Context,
+    bench: Annotated[Path, typer.Argument(help="A task folder, or a folder of task folders.")],
+    models: Annotated[
+        str | None, typer.Option(help="Comma-separated models (default: your default model).")
+    ] = None,
+    trials: Annotated[int, typer.Option(min=1, help="Runs per task per model.")] = 1,
+    concurrency: Annotated[int, typer.Option(min=1, help="Trials running at once.")] = 4,
+    task: Annotated[str | None, typer.Option(help="Only task ids matching this glob.")] = None,
+    tag: Annotated[
+        list[str] | None, typer.Option(help="Only tasks with this tag (repeatable).")
+    ] = None,
+    sandbox: Annotated[str, typer.Option(help="workdir (default) or docker.")] = "workdir",
+    judge_model: Annotated[
+        str, typer.Option(help="Model for llm_judge checks.")
+    ] = DEFAULT_JUDGE_MODEL,
+    output: Annotated[
+        Path | None, typer.Option(help="Folder for report.md and report.json.")
+    ] = None,
+    summary_file: Annotated[
+        Path | None, typer.Option(help="Write the Markdown summary here (e.g. for PR comments).")
+    ] = None,
+    save_baseline: Annotated[Path | None, typer.Option(help="Save results as a baseline.")] = None,
+    compare_to: Annotated[
+        Path | None, typer.Option("--compare", help="Baseline to compare against.")
+    ] = None,
+    fail_under: Annotated[
+        float, typer.Option(min=0, help="Fail if a model drops more than this many points.")
+    ] = 5.0,
+    record: Annotated[
+        bool, typer.Option("--record/--no-record", help="Record every trial as a run.")
+    ] = True,
+) -> None:
+    """Run an eval suite and report pass rates; exit 1 on a baseline regression."""
+    settings: Settings = ctx.obj
+    model_list = [m.strip() for m in (models or settings.default_model).split(",") if m.strip()]
+    try:
+        tasks = load_suite(bench, task_glob=task, tags=set(tag) if tag else None)
+        _choice(sandbox, ("workdir", "docker"), "--sandbox")
+        for model in [*model_list, judge_model]:
+            parse_model(model)
+        baseline = Baseline.load(compare_to) if compare_to else None
+    except (ConfigError, UnknownModelError, ValueError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+
+    console.print(
+        f"[bold]Evaluating {len(tasks)} task(s) x {trials} trial(s) "
+        f"on {', '.join(model_list)}[/bold]"
+    )
+
+    def progress(result: TrialResult) -> None:
+        mark = "[green]✓[/green]" if result.passed else "[red]✗[/red]"
+        cost = f"${result.cost_usd:.4f}" if result.cost_usd is not None else "cost n/a"
+        why = "" if result.passed else f" [dim]({result.failure})[/dim]"
+        console.print(
+            f"{mark} {result.task_id} · {result.model} · trial {result.trial} · "
+            f"{result.steps} steps · {cost}{why}",
+            highlight=False,
+        )
+
+    store = RunStore(settings.home) if record else None
+    report = asyncio.run(
+        run_suite(
+            tasks,
+            EvalOptions(
+                models=model_list,
+                trials=trials,
+                concurrency=concurrency,
+                sandbox=sandbox,
+                judge_model=judge_model,
+            ),
+            provider_factory=lambda model: create_provider(parse_model(model), settings),
+            sandboxes=settings.home / "sandboxes",
+            store=store,
+            redactor=_redactor(settings) if record else None,
+            pricing=settings.pricing,
+            suite_name=bench.resolve().name,
+            on_trial=progress,
+        )
+    )
+    comparison = compare(report, baseline, fail_under) if baseline else None
+    markdown = to_markdown(report, extra=comparison.to_markdown() if comparison else "")
+    console.print(Markdown(markdown))
+    if output is not None:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "report.md").write_text(markdown, encoding="utf-8")
+        (output / "report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[dim]Report written to {output}[/dim]", highlight=False)
+    if summary_file is not None:
+        summary_file.parent.mkdir(parents=True, exist_ok=True)
+        summary_file.write_text(markdown, encoding="utf-8")
+    if save_baseline is not None:
+        make_baseline(report).save(save_baseline)
+        console.print(f"[dim]Baseline saved to {save_baseline}[/dim]", highlight=False)
+    if comparison is not None and comparison.regressed:
+        err_console.print("[red]Agent quality regressed against the baseline.[/red]")
+        raise typer.Exit(code=1)
 
 
 @app.command()

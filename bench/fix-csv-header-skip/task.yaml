@@ -1,0 +1,14 @@
+id: fix-csv-header-skip
+difficulty: medium
+tags:
+- python
+- bugfix
+prompt: summarize_sales() reports wrong totals. Find the bug and fix it so the tests pass.
+budget:
+  max_steps: 25
+  max_time_seconds: 600
+checks:
+- type: command
+  run: python -m pytest -q -p no:cacheprovider
+- type: file_unchanged
+  path: tests
