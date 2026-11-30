@@ -1,0 +1,12 @@
+# Local Jaeger for viewing Rewind traces.
+#
+#   docker compose -f examples/otel/docker-compose.yml up -d
+#   export REWIND_OTEL_ENDPOINT=http://localhost:4318     # every recorded run is exported
+#   uv run rewind export last --format otlp               # or export one run by hand
+#   open http://localhost:16686                           # service "rewind"
+services:
+  jaeger:
+    image: jaegertracing/jaeger:latest
+    ports:
+      - "16686:16686"   # web UI
+      - "4318:4318"     # OTLP over HTTP

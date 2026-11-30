@@ -23,7 +23,9 @@ from rewind.evals.report import to_markdown
 from rewind.evals.runner import DEFAULT_JUDGE_MODEL, EvalOptions, run_suite
 from rewind.evals.task import load_suite
 from rewind.loop import LoopObserver, RunConfig, check_config, run_agent
+from rewind.mcp_server.server import build_server
 from rewind.models import Effort, StopReason
+from rewind.otel.exporter import DEFAULT_ENDPOINT, ExportError, export_run
 from rewind.policy import Approval, Approver, GuardedTools, Policy
 from rewind.prompts import load_prompt
 from rewind.providers import create_provider, parse_model
@@ -62,7 +64,6 @@ if TYPE_CHECKING:
 
 # command name -> (help text, milestone that implements it)
 STUB_COMMANDS: dict[str, tuple[str, str]] = {
-    "mcp": ("Serve recorded runs over MCP.", "M7"),
     "ui": ("Open the web trace viewer.", "M8"),
 }
 
@@ -160,6 +161,22 @@ def _choice(value: str | None, allowed: tuple[str, ...], option: str) -> str | N
     if value is None or value in allowed:
         return value
     raise ValueError(f"{option} must be one of {', '.join(allowed)}, not {value!r}")
+
+
+def _auto_export(settings: Settings, store: RunStore, run_ids: list[str]) -> None:
+    """Send runs to the configured OpenTelemetry endpoint; problems only warn."""
+    if not settings.otel_endpoint:
+        return
+    for run_id in run_ids:
+        try:
+            export_run(
+                store.read_events(run_id),
+                endpoint=settings.otel_endpoint,
+                headers=settings.otel_headers,
+            )
+        except (ExportError, ValueError) as exc:
+            err_console.print(f"[yellow]Trace export failed for {run_id}:[/yellow] {exc}")
+            return
 
 
 def _redactor(settings: Settings) -> Redactor:
@@ -352,6 +369,7 @@ def run(
         )
     if run_id:
         console.print(f"[dim]Recorded as {run_id} · rewind show {run_id}[/dim]", highlight=False)
+        _auto_export(settings, RunStore(settings.home), [run_id])
     if result.stop_reason is not StopReason.COMPLETED:
         raise typer.Exit(code=1)
 
@@ -513,6 +531,7 @@ def fork(
     if result.error:
         err_console.print(f"[red]Stopped:[/red] {result.error}", highlight=False)
     console.print(f"[dim]{_summary(result)}[/dim]")
+    _auto_export(settings, store, [fork_id])
     console.print(
         f"[dim]Recorded as {fork_id} (fork of {plan.cassette.run_id} at step {at}) · "
         f"rewind diff {plan.cassette.run_id} {fork_id}[/dim]",
@@ -634,6 +653,8 @@ def eval_command(
             on_trial=progress,
         )
     )
+    if store is not None:
+        _auto_export(settings, store, [r.run_id for r in report.results if r.run_id])
     comparison = compare(report, baseline, fail_under) if baseline else None
     markdown = to_markdown(report, extra=comparison.to_markdown() if comparison else "")
     console.print(Markdown(markdown))
@@ -654,6 +675,49 @@ def eval_command(
 
 
 @app.command()
+def mcp(
+    ctx: typer.Context,
+    http: Annotated[
+        int | None, typer.Option(min=1, max=65535, help="Serve streamable HTTP on this port.")
+    ] = None,
+    host: Annotated[str, typer.Option(help="Interface for --http.")] = "127.0.0.1",
+    allow_run: Annotated[
+        bool, typer.Option(help="Also offer run_eval, which calls models and costs money.")
+    ] = False,
+) -> None:
+    """Serve recorded runs over MCP (stdio by default) for Claude Code, Cursor, etc."""
+    settings: Settings = ctx.obj
+
+    async def eval_runner(
+        bench: str, models: str | None, task: str | None, tag: str | None, trials: int
+    ) -> str:
+        model_list = [m.strip() for m in (models or settings.default_model).split(",") if m]
+        tasks = await asyncio.to_thread(
+            load_suite, Path(bench), task_glob=task, tags={tag} if tag else None
+        )
+        report = await run_suite(
+            tasks,
+            EvalOptions(models=model_list, trials=trials),
+            provider_factory=lambda model: create_provider(parse_model(model), settings),
+            sandboxes=settings.home / "sandboxes",
+            store=RunStore(settings.home),
+            redactor=_redactor(settings),
+            pricing=settings.pricing,
+            suite_name=Path(bench).name or "bench",
+        )
+        return to_markdown(report)
+
+    server = build_server(RunStore(settings.home), allow_run=allow_run, eval_runner=eval_runner)
+    if http is None:
+        # stdout carries the protocol in stdio mode: status goes to stderr only.
+        err_console.print("[dim]Rewind MCP server on stdio[/dim]")
+        asyncio.run(server.run_stdio_async())
+    else:
+        err_console.print(f"[dim]Rewind MCP server on http://{host}:{http}/mcp[/dim]")
+        asyncio.run(server.run_streamable_http_async(host=host, port=http))
+
+
+@app.command()
 def diff(
     ctx: typer.Context,
     run_a: Annotated[str, typer.Argument(metavar="A", help="First run.")],
@@ -670,19 +734,36 @@ def export(
     run_ref: Annotated[
         str, typer.Argument(metavar="RUN", help="Run id, unique prefix, or 'last'.")
     ],
-    fmt: Annotated[str, typer.Option("--format", help="jsonl (otlp arrives in M7).")] = "jsonl",
+    fmt: Annotated[
+        str, typer.Option("--format", help="jsonl (the event log) or otlp (OpenTelemetry).")
+    ] = "jsonl",
     output: Annotated[Path | None, typer.Option("--output", "-o", help="File to write.")] = None,
+    endpoint: Annotated[
+        str | None, typer.Option(help="OTLP/HTTP endpoint for --format otlp.")
+    ] = None,
 ) -> None:
-    """Export a run's event log."""
-    if fmt != "jsonl":
-        err_console.print(f"[red]Error:[/red] format {fmt!r} is not supported yet (only jsonl).")
+    """Export a run as its JSONL event log, or as an OpenTelemetry trace."""
+    settings: Settings = ctx.obj
+    if fmt not in {"jsonl", "otlp"}:
+        err_console.print(f"[red]Error:[/red] --format must be jsonl or otlp, not {fmt!r}")
         raise typer.Exit(code=2)
-    store = RunStore(ctx.obj.home)
+    store = RunStore(settings.home)
     try:
         path = store.events_path(store.resolve_id(run_ref))
     except RunNotFoundError as exc:
         err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
         raise typer.Exit(code=2) from exc
+    if fmt == "otlp":
+        target = endpoint or settings.otel_endpoint or DEFAULT_ENDPOINT
+        try:
+            spans = export_run(
+                store.read_events(path.stem), endpoint=target, headers=settings.otel_headers
+            )
+        except ExportError as exc:
+            err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+            raise typer.Exit(code=1) from exc
+        console.print(f"Sent {spans} spans for {path.stem} to {target}", highlight=False)
+        return
     text = path.read_text(encoding="utf-8")
     if output is None:
         sys.stdout.write(text)

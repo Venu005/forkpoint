@@ -2,7 +2,7 @@
 
 The full design is in [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md). This file tracks what actually exists in the code.
 
-## Today (M6)
+## Today (M7)
 
 ```
 rewind run "task" --repo X
@@ -42,6 +42,8 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 | `rewind.evals.runner` | `run_suite`: task x model x trial, own sandbox each, recorded, concurrent |
 | `rewind.evals.report` | `TrialResult`, per-model metrics (pass rate, pass^k, pass@k, cost, p50/p95), Markdown |
 | `rewind.evals.baseline` | `Baseline`, `compare()` regression gate |
+| `rewind.mcp_server.server` | `build_server()`: MCP tools and resources over the run store (read-only unless `allow_run`) |
+| `rewind.otel.exporter` | `emit_spans()` / `export_run()`: recorded events → GenAI-convention spans → OTLP/HTTP |
 | `rewind.tools.mcp` | `MCPToolset` (stdio + streamable HTTP), `load_mcp_config`, safe `<server>__<tool>` names |
 | `rewind.record.events` | `Event`, `EventType`, `canonical_json()`, `content_hash()` |
 | `rewind.record.redact` | `Redactor`: known secret values + credential patterns → `[REDACTED]` |
@@ -64,6 +66,7 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 - Guardrails are code, not prompt text: paths are confined in `Workspace.resolve()`, every call passes the policy gate, and budgets are enforced by the loop.
 - The sandbox is the security boundary. The shell allow/deny lists split commands on `; && || |` and look inside `sh -c`, but they are a guardrail against mistakes, not protection from a determined attacker. Use `--sandbox docker` for untrusted tasks.
 - Replay feeds the *real* loop from a recording, and one `fingerprint_request()` is shared by recorder and replayer, so recorded runs double as regression tests (`tests/fixtures/runs/`). Details in [docs/replay.md](docs/replay.md).
+- Observability is built from the recording, not added to the loop: OTel spans and the MCP server both read the event log. Details in [docs/mcp-and-otel.md](docs/mcp-and-otel.md).
 - Every benchmark task ships a reference solution; CI proves each task fails untouched and passes when solved, so the benchmark itself is tested. Details in [docs/evals.md](docs/evals.md).
 - Compaction follows the append-only rule current Claude models enforce on histories with thinking blocks; replay repeats recorded compaction decisions. Details in [docs/context-and-mcp.md](docs/context-and-mcp.md).
 - Recording is a wrapper, not a loop feature: the loop has no idea it is being recorded. The trace format is in [docs/trace-format.md](docs/trace-format.md).
@@ -82,6 +85,7 @@ Agent loop → providers / tools / context → recorder → run store → replay
 | Anthropic key | `ANTHROPIC_API_KEY` | `anthropic_api_key` | none |
 | OpenAI key | `OPENAI_API_KEY` | `openai_api_key` | none |
 | Ollama host | `OLLAMA_HOST` | `ollama_host` | `http://localhost:11434` |
+| OTel endpoint | `REWIND_OTEL_ENDPOINT` | `otel_endpoint`, `[otel_headers]` | none (no export) |
 | Custom prices | n/a | `[pricing."provider:model"]` with `input`, `output`, `cache_read` (USD per 1M tokens) | Anthropic built in |
 
 Model strings: `claude-*` (Anthropic), or `anthropic:<id>`, `openai:<id>`, `ollama:<id>`.

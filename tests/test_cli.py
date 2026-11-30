@@ -1,5 +1,7 @@
 import json
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,7 @@ V1_COMMANDS = ["run", "runs", "show", "replay", "fork", "diff", "eval", "export"
 
 
 def test_stub_list_matches_spec() -> None:
-    built = {"run", "runs", "show", "export", "replay", "fork", "diff", "eval"}
+    built = {"run", "runs", "show", "export", "replay", "fork", "diff", "eval", "mcp"}
     assert built | set(STUB_COMMANDS) == set(V1_COMMANDS)
 
 
@@ -44,7 +46,7 @@ def test_stub_commands_not_implemented(command: str) -> None:
 
 
 def test_stub_accepts_future_arguments() -> None:
-    result = runner.invoke(app, ["mcp", "--http", "8000"])
+    result = runner.invoke(app, ["ui", "--port", "7777"])
     assert result.exit_code == 1
     assert "not implemented yet" in result.output
 
@@ -599,3 +601,69 @@ def test_eval_command_errors(tmp_path: Path, args: list[str], message: str) -> N
     result = runner.invoke(app, [str(bench) if a == "BENCH" else a for a in args])
     assert result.exit_code == 2, result.output
     assert message in result.output
+
+
+class _OTLPReceiver:
+    """A minimal OTLP/HTTP endpoint that records POSTs (or rejects them)."""
+
+    def __init__(self, status: int = 200) -> None:
+        received: list[tuple[str, str, int]] = []
+        self.received = received
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", 0))
+                self.rfile.read(length)
+                received.append((self.path, self.headers.get("Content-Type", ""), length))
+                self.send_response(status)
+                self.end_headers()
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_export_otlp_and_auto_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    receiver = _OTLPReceiver()
+    try:
+        use_fake(monkeypatch, FakeProvider([text_response("hi")]))
+        runner.invoke(app, ["run", "hi"])
+        result = runner.invoke(
+            app, ["export", "last", "--format", "otlp", "--endpoint", receiver.url]
+        )
+        assert result.exit_code == 0, result.output
+        assert "Sent 2 spans" in result.output
+        path, content_type, size = receiver.received[0]
+        assert path == "/v1/traces"
+        assert content_type == "application/x-protobuf"
+        assert size > 0
+
+        monkeypatch.setenv("REWIND_OTEL_ENDPOINT", receiver.url)
+        use_fake(monkeypatch, FakeProvider([text_response("again")]))
+        assert runner.invoke(app, ["run", "again"]).exit_code == 0
+        assert len(receiver.received) == 2  # exported automatically
+    finally:
+        receiver.close()
+
+
+def test_export_otlp_rejected_and_bad_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    receiver = _OTLPReceiver(status=400)
+    try:
+        use_fake(monkeypatch, FakeProvider([text_response("hi")]))
+        monkeypatch.setenv("REWIND_OTEL_ENDPOINT", receiver.url)
+        run = runner.invoke(app, ["run", "hi"])
+        assert run.exit_code == 0  # a failed export never fails the run
+        assert "Trace export failed" in run.output
+        result = runner.invoke(app, ["export", "last", "--format", "otlp"])
+        assert result.exit_code == 1
+        assert "did not accept" in result.output
+    finally:
+        receiver.close()
+    assert runner.invoke(app, ["export", "last", "--format", "xml"]).exit_code == 2

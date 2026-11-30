@@ -157,15 +157,16 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M7: MCP server + OpenTelemetry
 **Goal:** Rewind plugs into tools people already use.
 
-- [ ] **M7.1** `mcp_server/server.py`: tools `list_runs`, `get_run`, `get_step`, `diff_runs`, `search_events`; resources `rewind://runs/{id}` and `rewind://runs/{id}/events`.
-- [ ] **M7.2** `run_eval` tool behind `--allow-run` (off by default).
-- [ ] **M7.3** `rewind mcp` (stdio) and `rewind mcp --http PORT` (streamable HTTP).
-- [ ] **M7.4** Setup docs for Claude Code / Claude Desktop / Cursor; record the demo "why did run 42 fail?".
-- [ ] **M7.5** `otel/exporter.py`: map runs, steps, LLM calls and tool calls to spans with `gen_ai.*` attributes; OTLP export, toggled by config.
-- [ ] **M7.6** `docker-compose.yml` with Jaeger for a local demo; screenshot for the docs.
-- [ ] **M7.7** *(Stretch)* `otel/importer.py`: import OTel GenAI traces from another SDK into the run store (view and diff only; no replay).
+- [x] **M7.1** `mcp_server/server.py`: tools `list_runs`, `get_run`, `get_step`, `diff_runs`, `search_events`, `replay_run`; resources `rewind://runs/{id}` and `rewind://runs/{id}/events`.
+- [x] **M7.2** `run_eval` tool behind `--allow-run` (off by default).
+- [x] **M7.3** `rewind mcp` (stdio) and `rewind mcp --http PORT` (streamable HTTP).
+- [x] **M7.4** Setup docs for Claude Code / Claude Desktop / Cursor; record the demo "why did run 42 fail?".
+- [x] **M7.5** `otel/exporter.py`: map runs, steps, LLM calls and tool calls to spans with `gen_ai.*` attributes; OTLP export, toggled by config.
+- [x] **M7.6** `docker-compose.yml` with Jaeger for a local demo; screenshot for the docs.
+- [ ] **M7.7** *(Stretch, moved to v2 ideas)* `otel/importer.py`: import OTel GenAI traces from another SDK into the run store (view and diff only; no replay).
 
 **Done when:** an MCP client can browse and diff Rewind runs; a live run appears as a trace in Jaeger.
+**Status:** done. See [mcp-and-otel.md](mcp-and-otel.md).
 **You learn:** MCP from the server side, and OpenTelemetry, a standard in production systems.
 
 ---
@@ -217,3 +218,4 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 - "Bisect": automatically find which prompt or code commit caused an eval regression.
 - Cost optimiser: suggest a cheaper model per task from eval data.
 - VS Code extension for the viewer.
+- Import OpenTelemetry GenAI traces from other SDKs into the run store (view and diff; no replay).

@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="openai_api_key")
     ollama_host: str = Field(default="http://localhost:11434", validation_alias="ollama_host")
     pricing: dict[str, ModelPrice] = Field(default_factory=dict)
+    otel_endpoint: str | None = None  # e.g. http://localhost:4318; exports every recorded run
+    otel_headers: dict[str, str] = Field(default_factory=dict)
 
     @classmethod
     def settings_customise_sources(

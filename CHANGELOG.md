@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M7: `rewind mcp` (stdio / `--http`): MCP tools `list_runs`, `get_run`, `get_step`, `diff_runs`, `search_events`, `replay_run`, and `run_eval` with `--allow-run`; `rewind://runs` resources.
+- M7: OpenTelemetry export following the GenAI conventions: `rewind export --format otlp`, automatic export via `otel_endpoint`; Jaeger example.
+- M7: `python -m rewind`.
 - M6: `rewind eval` with task.yaml format, 7 check types, LLM judge, per-model metrics (pass rate, pass^k, pass@k, cost, latency), Markdown/JSON reports, baselines and `--fail-under` regression gate.
 - M6: 30-task benchmark with reference solutions, validated in CI (fails untouched, passes solved).
 - M6: reusable GitHub Action (`action/`) and an eval workflow that comments on PRs.
