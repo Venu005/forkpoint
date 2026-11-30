@@ -34,3 +34,5 @@ uv sync
 export ANTHROPIC_API_KEY=...
 uv run forkpoint run "The tests fail. Find and fix the bug." --repo examples/demo-repo
 ```
+
+The [getting started guide](getting-started.md) walks through every feature step by step.

@@ -37,6 +37,7 @@ exclude_docs: |
 
 nav:
   - Home: index.md
+  - Getting started: getting-started.md
   - Guides:
       - Replay, fork and diff: replay.md
       - Evals and the benchmark: evals.md

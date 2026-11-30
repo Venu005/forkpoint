@@ -54,6 +54,8 @@ uv run forkpoint show last
 Forkpoint copies the repo to a sandbox, lets the agent read, edit and run the tests there, asks
 before risky shell commands, and blocks things like `git push`. Your folder is never touched.
 
+**Step-by-step setup for every feature: [docs/getting-started.md](docs/getting-started.md).**
+
 ## Features
 
 | | |
@@ -113,7 +115,7 @@ Published results across models will appear here.
 
 ## Documentation
 
-[Replay, fork and diff](docs/replay.md) · [Evals](docs/evals.md) ·
+[Getting started](docs/getting-started.md) · [Replay, fork and diff](docs/replay.md) · [Evals](docs/evals.md) ·
 [Context, notes and MCP tools](docs/context-and-mcp.md) ·
 [MCP server and OpenTelemetry](docs/mcp-and-otel.md) · [Web viewer](docs/viewer.md) ·
 [Trace format](docs/trace-format.md) · [Roadmap](docs/tasks.md)
