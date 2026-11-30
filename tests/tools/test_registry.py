@@ -3,8 +3,9 @@ from typing import Literal
 
 import pytest
 
+from rewind.errors import ToolError
 from rewind.models import ToolCall
-from rewind.tools.registry import ToolRegistry, tool
+from rewind.tools.registry import ToolRegistry, tool, truncate_output
 
 
 @tool
@@ -133,3 +134,34 @@ async def test_non_string_results_serialised_as_json() -> None:
 
     result = await ToolRegistry([info]).execute(call("info"))
     assert result.content == '{"a": [1], "b": 2}'
+
+
+def test_truncate_output_keeps_head_and_tail() -> None:
+    text = "A" * 100 + "B" * 100
+    out = truncate_output(text, 50)
+    assert out.startswith("A" * 35)
+    assert out.endswith("B" * 15)
+    assert "150 characters truncated" in out
+    assert truncate_output("short", 50) == "short"
+
+
+async def test_registry_truncates_long_results() -> None:
+    @tool
+    def big() -> str:
+        """Return a lot of text."""
+        return "x" * 1000
+
+    result = await ToolRegistry([big], max_output_chars=100).execute(call("big"))
+    assert len(result.content) < 200
+    assert "truncated" in result.content
+
+
+async def test_tool_error_message_shown_verbatim() -> None:
+    @tool
+    def picky() -> str:
+        """Always complains."""
+        raise ToolError("old_text not found in a.py")
+
+    result = await ToolRegistry([picky]).execute(call("picky"))
+    assert result.is_error
+    assert result.content == "old_text not found in a.py"

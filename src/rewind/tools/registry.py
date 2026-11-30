@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, get_type_hints, overload
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
+from rewind.errors import ToolError
 from rewind.models import ToolCall, ToolResult, ToolSpec
 
 if TYPE_CHECKING:
@@ -149,6 +150,24 @@ def tool(
     return lambda f: _build_tool(f, name)
 
 
+DEFAULT_MAX_OUTPUT_CHARS = 20_000
+_HEAD_SHARE = 0.7
+
+
+def truncate_output(text: str, limit: int) -> str:
+    """Keep the start and end of ``text`` within ``limit`` characters.
+
+    The end is kept as well as the start because that is where test failures and
+    error messages usually are.
+    """
+    if len(text) <= limit:
+        return text
+    head = int(limit * _HEAD_SHARE)
+    tail = limit - head
+    omitted = len(text) - head - tail
+    return f"{text[:head]}\n\n[... {omitted:,} characters truncated ...]\n\n{text[-tail:]}"
+
+
 def _format_result(value: Any) -> str:
     if isinstance(value, str):
         return value
@@ -169,9 +188,17 @@ class ToolRegistry:
     exceptions inside a tool all become error results the model can read and react to.
     """
 
-    def __init__(self, tools: Iterable[Tool] = ()) -> None:
-        """Create a registry, optionally pre-filled with ``tools``."""
+    def __init__(
+        self, tools: Iterable[Tool] = (), *, max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS
+    ) -> None:
+        """Create a registry.
+
+        Args:
+            tools: Tools to register.
+            max_output_chars: Longer tool results are truncated (start and end kept).
+        """
         self._tools: dict[str, Tool] = {}
+        self.max_output_chars = max_output_chars
         for t in tools:
             self.register(t)
 
@@ -203,7 +230,8 @@ class ToolRegistry:
         """Run one tool call and return its result (never raises for tool errors)."""
 
         def error(message: str) -> ToolResult:
-            return ToolResult(tool_call_id=call.id, content=message, is_error=True)
+            content = truncate_output(message, self.max_output_chars)
+            return ToolResult(tool_call_id=call.id, content=content, is_error=True)
 
         if call.parse_error:
             return error(f"Could not run {call.name!r}: {call.parse_error}")
@@ -222,6 +250,9 @@ class ToolRegistry:
                 value = await t.func(**kwargs)
             else:
                 value = await asyncio.to_thread(t.func, **kwargs)
-        except Exception as exc:
+        except ToolError as exc:
+            return error(str(exc))
+        except Exception as exc:  # any tool failure is reported to the model, never raised
             return error(f"{type(exc).__name__}: {exc}")
-        return ToolResult(tool_call_id=call.id, content=_format_result(value))
+        content = truncate_output(_format_result(value), self.max_output_chars)
+        return ToolResult(tool_call_id=call.id, content=content)

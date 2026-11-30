@@ -36,3 +36,7 @@ class ProviderError(RewindError):
 
 class UnknownModelError(RewindError):
     """A model string could not be routed to a provider."""
+
+
+class ToolError(RewindError):
+    """A tool could not do what was asked; the message is shown to the model as-is."""

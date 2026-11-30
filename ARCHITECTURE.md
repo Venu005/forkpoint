@@ -2,12 +2,17 @@
 
 The full design is in [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md). This file tracks what actually exists in the code.
 
-## Today (M1)
+## Today (M2)
 
 ```
-rewind run "task" ──▶ cli ──▶ loop.run_agent ──▶ Provider.complete ──▶ Anthropic / OpenAI / Ollama
-                                   │
-                                   └──▶ ToolRegistry.execute (parallel) ──▶ @tool functions
+rewind run "task" --repo X
+   │  prepare_workspace(X, workdir|docker|none) ──▶ Workspace (copy of X)
+   ▼
+loop.run_agent ──▶ Provider.complete ──▶ Anthropic / OpenAI / Ollama
+   │
+   └──▶ GuardedTools.execute ──▶ Policy.decide ──▶ allow / ask (Approver) / deny
+                                       │
+                                       └──▶ ToolRegistry.execute ──▶ workspace tools ──▶ LocalShell | DockerShell
 ```
 
 | Module | Role |
@@ -21,6 +26,11 @@ rewind run "task" ──▶ cli ──▶ loop.run_agent ──▶ Provider.comp
 | `rewind.providers.fake` | `FakeProvider` with scripted responses, for tests |
 | `rewind.tools` | `@tool` decorator (schema from type hints + docstring) and `ToolRegistry` |
 | `rewind.tools.demo` | Safe `calculator` and `current_time` demo tools |
+| `rewind.tools.workspace` | `read_file`, `write_file`, `edit_file`, `list_dir`, `grep`, `run_shell`, all confined to the workspace |
+| `rewind.sandbox.workspace` | `Workspace.resolve()` (the one place paths are checked) and `prepare_workspace()` |
+| `rewind.sandbox.shell` | `LocalShell` (minimal env, process-group kill) and `DockerShell` (no network, dropped caps, limits) |
+| `rewind.policy` | `Policy` (YAML rules, `default_policy.yaml`), `GuardedTools` gate, `Approver` protocol |
+| `rewind.prompts` | Versioned system prompts (`coding_v1.md`) |
 | `rewind.errors` | `RewindError` hierarchy: `ConfigError`, `ProviderError`, `UnknownModelError` |
 | `rewind.cli` | Typer app; `run` works, other commands are stubs naming their milestone |
 | `rewind.config` | `Settings` from env vars > `$REWIND_HOME/config.toml` > defaults |
@@ -29,6 +39,9 @@ rewind run "task" ──▶ cli ──▶ loop.run_agent ──▶ Provider.comp
 - The loop never sees SDK objects; providers translate both ways.
 - Tool problems (unknown tool, bad arguments, exceptions) become error results the model can read; only provider failures end a run.
 - Tool specs are sorted by name so requests stay byte-stable for prompt caching.
+- Guardrails are code, not prompt text: paths are confined in `Workspace.resolve()`, every call passes the policy gate, and budgets are enforced by the loop.
+- The sandbox is the security boundary. The shell allow/deny lists split commands on `; && || |` and look inside `sh -c`, but they are a guardrail against mistakes, not protection from a determined attacker. Use `--sandbox docker` for untrusted tasks.
+- Shell commands get a minimal environment: API keys and cloud credentials are never visible to them.
 
 ## Planned layers
 

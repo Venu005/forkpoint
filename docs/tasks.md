@@ -61,18 +61,19 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M2: Tools, sandbox, guardrails
 **Goal:** the agent can work on a real repo, safely.
 
-- [ ] **M2.1** Built-in tools: `read_file`, `write_file`, `edit_file` (exact string replace, must match once), `list_dir`, `grep`, `run_shell`, `finish(summary)`.
-- [ ] **M2.2** Tool output truncation (config size, default 20k chars) with a "truncated, N chars omitted" note.
-- [ ] **M2.3** `policy/policy.py`: load `policy.yaml`; rules per tool `allow|ask|deny`; path allow-globs; shell allowlist and denylist (deny `rm -rf /`, `curl | sh`, `git push`, etc. by default).
-- [ ] **M2.4** `policy/sandbox.py` with `workdir` mode: copy `--repo` to a temp dir, confine file tools to it (resolve symlinks, block `..` escapes).
-- [ ] **M2.5** `docker` sandbox mode: `run_shell` runs in a container with `--network none` and the workdir mounted.
-- [ ] **M2.6** `policy/budgets.py`: `max_cost_usd`, `max_wall_seconds`, `max_tokens`, checked every step.
-- [ ] **M2.7** Human approval for `ask` tools: CLI prompt showing the tool and its arguments (y / n / always for this run).
-- [ ] **M2.8** System prompt v1 for the coding agent (keep it in `prompts/coding_v1.md`, versioned).
-- [ ] **M2.9** Tests: path escape attempts, denied commands, budget stops, approval flow (approval mocked).
-- [ ] **M2.10** `examples/demo-repo/`: a tiny Python project with one failing test, for demos.
+- [x] **M2.1** Built-in tools: `read_file`, `write_file`, `edit_file` (exact string replace, must match once), `list_dir`, `grep`, `run_shell`. (`finish(summary)` dropped: ending the turn already signals completion, and the final message is the summary.)
+- [x] **M2.2** Tool output truncation (config size, default 20k chars) with a "truncated, N chars omitted" note.
+- [x] **M2.3** `policy/policy.py`: load `policy.yaml`; rules per tool `allow|ask|deny`; path allow-globs; shell allowlist and denylist (deny `rm -rf /`, `curl | sh`, `git push`, etc. by default).
+- [x] **M2.4** `policy/sandbox.py` with `workdir` mode: copy `--repo` to a temp dir, confine file tools to it (resolve symlinks, block `..` escapes).
+- [x] **M2.5** `docker` sandbox mode: `run_shell` runs in a container with `--network none` and the workdir mounted.
+- [x] **M2.6** `policy/budgets.py`: `max_cost_usd`, `max_wall_seconds`, `max_tokens`, checked every step.
+- [x] **M2.7** Human approval for `ask` tools: CLI prompt showing the tool and its arguments (y / n / always for this run).
+- [x] **M2.8** System prompt v1 for the coding agent (keep it in `prompts/coding_v1.md`, versioned).
+- [x] **M2.9** Tests: path escape attempts, denied commands, budget stops, approval flow (approval mocked).
+- [x] **M2.10** `examples/demo-repo/`: a tiny Python project with one failing test, for demos.
 
 **Done when:** `rewind run "make the tests pass" --repo examples/demo-repo --sandbox workdir` fixes the bug, the original repo is untouched, and a `git push` attempt is denied with a clear message.
+**Status:** done. The full flow is tested end-to-end with a scripted model (real file edits, real `pytest` in the sandbox copy, `git push` blocked). Docker's real-container test runs where a Docker daemon is available (CI).
 **You learn:** why guardrails are structural (code), not prompts, which is a common interview topic.
 
 ---

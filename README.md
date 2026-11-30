@@ -2,10 +2,20 @@
 
 **A flight recorder for AI agents.** An open-source agent harness where every run is recorded, can be replayed exactly, forked from any step, and checked in CI.
 
-> 🚧 Pre-alpha. M0 (foundations) is done; the commands below are stubs until their milestone lands.
+> 🚧 Pre-alpha. `rewind run` works today (M1–M2): an agent that edits and tests a project inside a sandbox, behind a policy. Recording, replay and evals are next.
 
 - Design spec: [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md)
 - Task breakdown and milestones: [docs/tasks.md](docs/tasks.md)
+
+## Try it
+
+```bash
+uv sync
+export ANTHROPIC_API_KEY=...
+uv run rewind run "The tests fail. Find and fix the bug." --repo examples/demo-repo
+```
+
+Rewind copies the repo to a sandbox, lets the agent read, edit and run tests there, asks before risky shell commands, and blocks things like `git push`. Your original folder is never touched.
 
 ## Planned
 

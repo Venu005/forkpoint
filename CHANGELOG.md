@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M2: workspace tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`, `run_shell`) confined to a workspace.
+- M2: `workdir` and `docker` sandboxes; the original repo is never modified.
+- M2: YAML policy engine (allow / ask / deny) with shell allow/deny lists, protected paths and terminal approvals.
+- M2: cost, wall-clock and token budgets; `rewind run --repo/--sandbox/--policy/--max-cost/--max-time`.
+- M2: `coding_v1` system prompt and `examples/demo-repo`.
 - M1: provider-neutral agent loop (`run_agent`) with parallel tool calls, step limits and cost tracking.
 - M1: Anthropic, OpenAI and Ollama providers; `provider:model` routing; built-in Claude prices.
 - M1: `@tool` decorator that builds JSON schemas from type hints and docstrings; `ToolRegistry`.

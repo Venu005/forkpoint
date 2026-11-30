@@ -1,15 +1,17 @@
 """The agent loop: ask the model, run the tools it asks for, repeat until it's done.
 
 Deliberately small and framework-free. Everything provider-specific lives behind
-:class:`~rewind.providers.base.Provider`; everything tool-specific behind
-:class:`~rewind.tools.ToolRegistry`.
+:class:`~rewind.providers.base.Provider`; everything tool-specific behind a
+:class:`ToolExecutor` (a plain registry, or the policy gate wrapping one).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,10 +32,9 @@ from rewind.providers.pricing import cost_usd
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from rewind.models import ProviderResponse, ToolCall, ToolResult
+    from rewind.models import ProviderResponse, ToolCall, ToolResult, ToolSpec
     from rewind.providers.base import Provider
     from rewind.providers.pricing import ModelPrice
-    from rewind.tools import ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +44,24 @@ _FINISH_TO_STOP: dict[FinishReason, StopReason] = {
 }
 
 
+class ToolExecutor(Protocol):
+    """What the loop needs from its tools."""
+
+    def specs(self) -> list[ToolSpec]:
+        """Tools offered to the model."""
+        ...
+
+    async def execute(self, call: ToolCall) -> ToolResult:
+        """Run one call; tool-level failures come back as error results."""
+        ...
+
+
 class RunConfig(BaseModel):
-    """Settings for one run. ``model`` is a full model string (see ``parse_model``)."""
+    """Settings for one run. ``model`` is a full model string (see ``parse_model``).
+
+    Budgets (``max_cost_usd``, ``max_wall_seconds``, ``max_total_tokens``) are checked
+    after every step; the wall-clock budget also interrupts a step in progress.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -53,6 +70,9 @@ class RunConfig(BaseModel):
     max_tokens: int = Field(default=16_000, gt=0)
     system: str | None = None
     effort: Effort | None = "high"
+    max_cost_usd: float | None = Field(default=None, gt=0)
+    max_wall_seconds: float | None = Field(default=None, gt=0)
+    max_total_tokens: int | None = Field(default=None, gt=0)
 
     def generation_config(self) -> GenerationConfig:
         """The per-request settings handed to the provider."""
@@ -74,48 +94,96 @@ class LoopObserver:
         """Called after each tool call finishes."""
 
 
+@dataclass
+class _RunState:
+    messages: list[Message]
+    usage: Usage = field(default_factory=Usage)
+    steps: int = 0
+    last_text: str = ""
+
+
 async def run_agent(
     task: str,
     config: RunConfig,
     provider: Provider,
-    tools: ToolRegistry,
+    tools: ToolExecutor,
     *,
     pricing: Mapping[str, ModelPrice] | None = None,
     observer: LoopObserver | None = None,
 ) -> RunResult:
-    """Run the agent on ``task`` until it finishes, fails or hits ``max_steps``.
+    """Run the agent on ``task`` until it finishes, fails, or hits a limit.
 
     Provider failures end the run with ``StopReason.ERROR``; tool failures are reported
     back to the model and the run continues.
-    """
-    observer = observer or LoopObserver()
-    generation = config.generation_config()
-    qualified_model = parse_model(config.model).qualified
-    messages: list[Message] = [Message.user(task)]
-    usage = Usage()
-    last_text = ""
 
-    def finish(stop: StopReason, steps: int, error: str | None = None) -> RunResult:
+    Raises:
+        ValueError: ``max_cost_usd`` is set but the model has no known price.
+    """
+    qualified_model = parse_model(config.model).qualified
+    if config.max_cost_usd is not None and cost_usd(Usage(), qualified_model, pricing) is None:
+        raise ValueError(
+            f"max_cost_usd is set but there is no price for {qualified_model}; "
+            "add one under [pricing] in config.toml"
+        )
+    state = _RunState(messages=[Message.user(task)])
+
+    def finish(stop: StopReason, error: str | None = None) -> RunResult:
         return RunResult(
             stop_reason=stop,
-            final_text=last_text,
-            steps=steps,
-            usage=usage,
-            cost_usd=cost_usd(usage, qualified_model, pricing),
-            messages=tuple(messages),
+            final_text=state.last_text,
+            steps=state.steps,
+            usage=state.usage,
+            cost_usd=cost_usd(state.usage, qualified_model, pricing),
+            messages=tuple(state.messages),
             error=error,
         )
 
+    deadline = (
+        asyncio.timeout(config.max_wall_seconds)
+        if config.max_wall_seconds is not None
+        else contextlib.nullcontext()
+    )
+    try:
+        async with deadline:
+            stop, error = await _loop(
+                state,
+                config=config,
+                provider=provider,
+                tools=tools,
+                observer=observer or LoopObserver(),
+                qualified_model=qualified_model,
+                pricing=pricing,
+            )
+    except TimeoutError:
+        return finish(
+            StopReason.MAX_TIME,
+            error=f"stopped after {config.max_wall_seconds:g}s wall-clock budget",
+        )
+    return finish(stop, error)
+
+
+async def _loop(
+    state: _RunState,
+    *,
+    config: RunConfig,
+    provider: Provider,
+    tools: ToolExecutor,
+    observer: LoopObserver,
+    qualified_model: str,
+    pricing: Mapping[str, ModelPrice] | None,
+) -> tuple[StopReason, str | None]:
+    generation = config.generation_config()
     for step in range(1, config.max_steps + 1):
+        state.steps = step
         try:
-            response = await provider.complete(messages, tools.specs(), generation)
+            response = await provider.complete(state.messages, tools.specs(), generation)
         except ProviderError as exc:
             logger.info("provider error on step %d: %s", step, exc)
-            return finish(StopReason.ERROR, step, error=str(exc))
+            return StopReason.ERROR, str(exc)
 
-        usage += response.usage
-        messages.append(response.message)
-        last_text = response.message.text or last_text
+        state.usage += response.usage
+        state.messages.append(response.message)
+        state.last_text = response.message.text or state.last_text
         observer.on_response(step, response)
 
         calls = response.message.tool_calls
@@ -124,10 +192,28 @@ async def run_agent(
             for call, result in zip(calls, results, strict=True):
                 observer.on_tool_result(step, call, result)
             # All results go back in one message, matching the order of the calls.
-            messages.append(Message(role="user", content=tuple(results)))
-            continue
-        if response.finish_reason is FinishReason.PAUSE:
-            continue
-        return finish(_FINISH_TO_STOP.get(response.finish_reason, StopReason.COMPLETED), step)
+            state.messages.append(Message(role="user", content=tuple(results)))
+        elif response.finish_reason is not FinishReason.PAUSE:
+            return _FINISH_TO_STOP.get(response.finish_reason, StopReason.COMPLETED), None
 
-    return finish(StopReason.MAX_STEPS, config.max_steps)
+        if over := _over_budget(state.usage, config, qualified_model, pricing):
+            return over
+    return StopReason.MAX_STEPS, None
+
+
+def _over_budget(
+    usage: Usage,
+    config: RunConfig,
+    qualified_model: str,
+    pricing: Mapping[str, ModelPrice] | None,
+) -> tuple[StopReason, str] | None:
+    if config.max_total_tokens is not None and usage.total_tokens >= config.max_total_tokens:
+        return (
+            StopReason.TOKEN_BUDGET,
+            f"used {usage.total_tokens:,} tokens (budget {config.max_total_tokens:,})",
+        )
+    if config.max_cost_usd is not None:
+        spent = cost_usd(usage, qualified_model, pricing) or 0.0
+        if spent >= config.max_cost_usd:
+            return StopReason.MAX_COST, f"spent ${spent:.4f} (budget ${config.max_cost_usd:.2f})"
+    return None

@@ -3,25 +3,36 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-from typing import TYPE_CHECKING, Annotated
+import sys
+from pathlib import Path  # noqa: TC003 - Typer reads annotations at runtime
+from typing import TYPE_CHECKING, Annotated, cast, get_args
 
 import typer
 from rich.console import Console
+from rich.panel import Panel
 
 from rewind import __version__
 from rewind.config import Settings, load_settings
-from rewind.errors import ConfigError, UnknownModelError
+from rewind.errors import ConfigError, RewindError, UnknownModelError
 from rewind.loop import LoopObserver, RunConfig, run_agent
-from rewind.models import StopReason
+from rewind.models import Effort, StopReason
+from rewind.policy import Approval, Approver, GuardedTools, Policy
+from rewind.prompts import load_prompt
 from rewind.providers import create_provider, parse_model
+from rewind.sandbox.shell import DEFAULT_IMAGE, DockerShell, LocalShell, SandboxError
+from rewind.sandbox.workspace import SandboxMode, Workspace, prepare_workspace
 from rewind.tools import ToolRegistry
 from rewind.tools.demo import DEMO_TOOLS
+from rewind.tools.workspace import workspace_tools
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from rewind.models import Effort, ProviderResponse, RunResult, ToolCall, ToolResult
+    from rewind.models import ProviderResponse, RunResult, ToolCall, ToolResult
+    from rewind.policy.policy import Decision
+    from rewind.sandbox.shell import ShellRunner
 
 # command name -> (help text, milestone that implements it)
 STUB_COMMANDS: dict[str, tuple[str, str]] = {
@@ -37,6 +48,8 @@ STUB_COMMANDS: dict[str, tuple[str, str]] = {
 }
 
 _PREVIEW_CHARS = 200
+_EFFORTS: tuple[str, ...] = get_args(Effort)
+_SANDBOXES: tuple[str, ...] = get_args(SandboxMode)
 
 app = typer.Typer(
     name="rewind",
@@ -88,6 +101,34 @@ class _ConsoleObserver(LoopObserver):
         console.print(f"[{style}]← {_preview(result.content)}[/{style}]", highlight=False)
 
 
+class ConsoleApprover:
+    """Asks for approval in the terminal: yes, no, or always (for this run)."""
+
+    async def ask(self, call: ToolCall, decision: Decision) -> Approval:
+        """Show the call and read the answer from stdin."""
+        args = json.dumps(call.arguments, indent=2, ensure_ascii=False)
+        console.print(
+            Panel(args, title=f"{call.name} needs approval", subtitle=decision.reason),
+            highlight=False,
+        )
+        while True:
+            answer = await asyncio.to_thread(console.input, "Allow? [y]es / [n]o / [a]lways: ")
+            match answer.strip().lower():
+                case "y" | "yes":
+                    return Approval.YES
+                case "n" | "no" | "":
+                    return Approval.NO
+                case "a" | "always":
+                    return Approval.ALWAYS
+                case _:
+                    console.print("Please answer y, n or a.")
+
+
+def _make_approver() -> Approver | None:
+    """Prompt in the terminal when interactive; otherwise calls needing approval are blocked."""
+    return ConsoleApprover() if sys.stdin.isatty() else None
+
+
 def _summary(result: RunResult) -> str:
     cost = f"${result.cost_usd:.4f}" if result.cost_usd is not None else "cost unknown"
     return (
@@ -96,61 +137,118 @@ def _summary(result: RunResult) -> str:
     )
 
 
+def _choice(value: str | None, allowed: tuple[str, ...], option: str) -> str | None:
+    if value is None or value in allowed:
+        return value
+    raise ValueError(f"{option} must be one of {', '.join(allowed)}, not {value!r}")
+
+
+async def _run_in_workspace(
+    task: str,
+    config: RunConfig,
+    settings: Settings,
+    policy: Policy,
+    workspace: Workspace | None,
+    sandbox: str,
+    docker_image: str,
+) -> RunResult:
+    provider = create_provider(parse_model(config.model), settings)
+    async with contextlib.AsyncExitStack() as stack:
+        if workspace is None:
+            registry = ToolRegistry(DEMO_TOOLS)
+        else:
+            shell: ShellRunner
+            if sandbox == "docker":
+                shell = await stack.enter_async_context(
+                    DockerShell(workspace.root, image=docker_image)
+                )
+            else:
+                shell = LocalShell(workspace.root)
+            registry = ToolRegistry(workspace_tools(workspace, shell))
+        tools = GuardedTools(registry, policy, _make_approver())
+        return await run_agent(
+            task, config, provider, tools, pricing=settings.pricing, observer=_ConsoleObserver()
+        )
+
+
 @app.command()
 def run(
     ctx: typer.Context,
     task: Annotated[str, typer.Argument(help="What the agent should do.")],
+    repo: Annotated[
+        Path | None,
+        typer.Option(help="Project to work on. Without it, only harmless demo tools are offered."),
+    ] = None,
+    sandbox: Annotated[
+        str,
+        typer.Option(help="workdir: work on a copy (default) | docker: copy + container | none."),
+    ] = "workdir",
     model: Annotated[
         str | None,
         typer.Option("--model", "-m", help="claude-*, anthropic:<id>, openai:<id> or ollama:<id>."),
     ] = None,
+    policy_file: Annotated[
+        Path | None, typer.Option("--policy", help="Policy YAML (default: built-in policy).")
+    ] = None,
     max_steps: Annotated[int, typer.Option(min=1, help="Stop after this many steps.")] = 25,
+    max_cost: Annotated[
+        float | None, typer.Option(help="Stop once spend reaches this (USD).")
+    ] = None,
+    max_time: Annotated[float | None, typer.Option(help="Wall-clock limit in seconds.")] = None,
     effort: Annotated[
         str | None, typer.Option(help="low | medium | high | xhigh | max (Claude only).")
     ] = "high",
-    system: Annotated[str | None, typer.Option(help="System prompt.")] = None,
+    system: Annotated[str | None, typer.Option(help="Override the system prompt.")] = None,
+    docker_image: Annotated[str, typer.Option(help="Image for --sandbox docker.")] = DEFAULT_IMAGE,
 ) -> None:
-    """Run an agent on a task (demo tools for now; recording arrives in M3)."""
+    """Run an agent on a task. With --repo it can read, edit and test that project."""
     settings: Settings = ctx.obj
     try:
+        sandbox_mode = cast("SandboxMode", _choice(sandbox, _SANDBOXES, "--sandbox"))
+        effort_level = cast(
+            "Effort | None", None if effort == "none" else _choice(effort, _EFFORTS, "--effort")
+        )
+        policy = Policy.load(policy_file) if policy_file else Policy.builtin()
         config = RunConfig(
             model=model or settings.default_model,
             max_steps=max_steps,
-            system=system,
-            effort=_parse_effort(effort),
+            max_cost_usd=max_cost,
+            max_wall_seconds=max_time,
+            system=system if system is not None else (load_prompt("coding_v1") if repo else None),
+            effort=effort_level,
         )
-        provider = create_provider(parse_model(config.model), settings)
-    except (UnknownModelError, ValueError) as exc:
+        parse_model(config.model)
+        workspace = (
+            prepare_workspace(repo, sandbox_mode, settings.home / "sandboxes") if repo else None
+        )
+    except (UnknownModelError, ConfigError, ValueError, NotADirectoryError) as exc:
         err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
         raise typer.Exit(code=2) from exc
 
-    result = asyncio.run(
-        run_agent(
-            task,
-            config,
-            provider,
-            ToolRegistry(DEMO_TOOLS),
-            pricing=settings.pricing,
-            observer=_ConsoleObserver(),
+    if workspace is not None:
+        where = "a copy of your repo" if workspace.is_copy else "your repo IN PLACE"
+        console.print(f"[dim]Working in {where}: {workspace.root}[/dim]", highlight=False)
+
+    try:
+        result = asyncio.run(
+            _run_in_workspace(task, config, settings, policy, workspace, sandbox_mode, docker_image)
         )
-    )
+    except (SandboxError, RewindError, ValueError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        raise typer.Exit(code=2) from exc
+
     if result.final_text:
         console.print(result.final_text, markup=False, highlight=False)
     if result.error:
-        err_console.print(f"[red]Error:[/red] {result.error}", highlight=False)
+        err_console.print(f"[red]Stopped:[/red] {result.error}", highlight=False)
     console.print(f"[dim]{_summary(result)}[/dim]")
+    if workspace is not None and workspace.is_copy:
+        console.print(
+            f"[dim]Changes are in {workspace.root}; your original repo was not modified.[/dim]",
+            highlight=False,
+        )
     if result.stop_reason is not StopReason.COMPLETED:
         raise typer.Exit(code=1)
-
-
-def _parse_effort(value: str | None) -> Effort | None:
-    allowed: tuple[Effort, ...] = ("low", "medium", "high", "xhigh", "max")
-    if value is None or value == "none":
-        return None
-    for level in allowed:
-        if value == level:
-            return level
-    raise ValueError(f"--effort must be one of {', '.join(allowed)} or 'none', not {value!r}")
 
 
 def _make_stub(name: str, milestone: str) -> Callable[[], None]:

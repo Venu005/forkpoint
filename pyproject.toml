@@ -24,6 +24,7 @@ dependencies = [
     "openai>=3.60.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
+    "pyyaml>=6.0.4",
     "typer>=0.29.3",
 ]
 
@@ -48,6 +49,7 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.ruff]
@@ -73,6 +75,7 @@ select = [
 ignore = [
   "D105", "D107",  # magic methods / __init__ documented on the class
   "PLR0911", "PLR0913", "PLR2004",
+  "ASYNC109",      # per-call timeouts are part of the shell API by design
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -85,6 +88,7 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseS
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D", "PLR2004", "S106"]
 "src/rewind/cli.py" = ["PLR0917"]  # Typer maps every CLI option to a parameter
+"examples/**" = ["D", "S101"]
 
 [tool.mypy]
 files = ["src"]
@@ -97,7 +101,10 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers -m 'not live' --cov=rewind --cov-report=term-missing"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["live: hits real LLM APIs (skipped by default)"]
+markers = [
+  "live: hits real LLM APIs (skipped by default)",
+  "docker: needs a running Docker daemon (skipped when unavailable)",
+]
 
 [tool.coverage.run]
 branch = true

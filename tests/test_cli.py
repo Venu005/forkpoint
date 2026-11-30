@@ -124,3 +124,111 @@ def test_run_bad_options_exit_2(args: list[str], message: str) -> None:
     result = runner.invoke(app, ["run", "hi", *args])
     assert result.exit_code == 2
     assert message in result.output
+
+
+DEMO_REPO = Path(__file__).parents[1] / "examples" / "demo-repo"
+
+
+def test_repo_mode_fixes_bug_in_copy_and_leaves_original(
+    monkeypatch: pytest.MonkeyPatch, rewind_home: Path
+) -> None:
+    original = (DEMO_REPO / "paginate.py").read_text()
+    provider = FakeProvider(
+        [
+            tool_response(ToolCall(id="r", name="read_file", arguments={"path": "paginate.py"})),
+            tool_response(
+                ToolCall(
+                    id="e",
+                    name="edit_file",
+                    arguments={
+                        "path": "paginate.py",
+                        "old_text": "start = page * per_page",
+                        "new_text": "start = (page - 1) * per_page",
+                    },
+                )
+            ),
+            tool_response(
+                ToolCall(
+                    id="t",
+                    name="run_shell",
+                    arguments={"command": "python -m pytest -q -p no:cacheprovider"},
+                )
+            ),
+            tool_response(
+                ToolCall(id="p", name="run_shell", arguments={"command": "git push origin main"})
+            ),
+            text_response("Fixed the off-by-one in paginate()."),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    monkeypatch.setattr(cli, "_make_approver", lambda: None)
+    result = runner.invoke(app, ["run", "fix the tests", "--repo", str(DEMO_REPO)])
+    assert result.exit_code == 0, result.output
+    assert "Working in a copy of your repo" in result.output
+    assert "5 passed" in result.output  # tests ran in the sandbox copy
+    assert "Blocked by policy" in result.output  # git push denied
+    assert "your original repo was not modified" in result.output
+    assert (DEMO_REPO / "paginate.py").read_text() == original
+    copies = list((rewind_home / "sandboxes").glob("*/demo-repo/paginate.py"))
+    assert len(copies) == 1
+    assert "(page - 1) * per_page" in copies[0].read_text()
+    # the coding prompt was used
+    assert "coding agent" in (provider.requests[0].config.system or "")
+
+
+def test_shell_command_needing_approval_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = FakeProvider(
+        [
+            tool_response(
+                ToolCall(id="a", name="run_shell", arguments={"command": "pip --version"})
+            ),
+            text_response("done"),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    monkeypatch.setattr(cli, "_make_approver", cli.ConsoleApprover)
+    result = runner.invoke(app, ["run", "check pip", "--repo", str(DEMO_REPO)], input="maybe\nn\n")
+    assert result.exit_code == 0, result.output
+    assert "run_shell needs approval" in result.output
+    assert "Please answer y, n or a." in result.output
+    assert "declined" in result.output
+
+
+def test_custom_policy_and_budget_flags(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("default: deny\n")
+    provider = FakeProvider(
+        [
+            tool_response(ToolCall(id="a", name="calculator", arguments={"expression": "1+1"})),
+            text_response("ok"),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    result = runner.invoke(app, ["run", "x", "--policy", str(policy), "--max-time", "30"])
+    assert result.exit_code == 0, result.output
+    assert "Blocked by policy" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--sandbox", "vm"], "--sandbox must be"),
+        (["--repo", "/definitely/missing"], "not a directory"),
+        (["--max-cost", "1", "-m", "openai:unpriced"], "no price"),
+    ],
+)
+def test_repo_mode_bad_options(
+    args: list[str], message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake(monkeypatch, FakeProvider([]))
+    result = runner.invoke(app, ["run", "hi", *args])
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+
+
+def test_bad_policy_file_exit_2(tmp_path: Path) -> None:
+    bad = tmp_path / "p.yaml"
+    bad.write_text("tools: [")
+    result = runner.invoke(app, ["run", "hi", "--policy", str(bad)])
+    assert result.exit_code == 2
+    assert "not valid YAML" in result.output

@@ -160,6 +160,9 @@ class StopReason(StrEnum):
     COMPLETED = "completed"
     MAX_STEPS = "max_steps"
     MAX_TOKENS = "max_tokens"
+    MAX_COST = "max_cost"
+    MAX_TIME = "max_time"
+    TOKEN_BUDGET = "token_budget"  # noqa: S105 - not a secret
     REFUSAL = "refusal"
     ERROR = "error"
 

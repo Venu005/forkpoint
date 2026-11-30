@@ -1,0 +1,81 @@
+# Rewind default policy.
+#
+# Every tool call gets one of three outcomes:
+#   allow - runs without asking
+#   ask   - pauses for human approval (blocked when running non-interactively)
+#   deny  - never runs; the model is told why
+#
+# The sandbox (a workspace copy, or Docker) is the security boundary. These rules are
+# guardrails against expensive mistakes, not a defence against a determined attacker.
+
+# Tools not listed below (including tools from MCP servers) use this.
+default: ask
+
+tools:
+  read_file: allow
+  list_dir: allow
+  grep: allow
+  write_file: allow
+  edit_file: allow
+  run_shell: ask
+  calculator: allow
+  current_time: allow
+
+# File tools may not touch these paths (matched against the workspace-relative path
+# and against the file name).
+paths:
+  deny:
+    - ".git"
+    - ".git/*"
+    - ".env"
+    - ".env.*"
+    - "*.pem"
+    - "*.key"
+    - "id_rsa*"
+    - "id_ed25519*"
+
+shell:
+  # A command runs without asking only if EVERY part of it (split on ; && || |)
+  # matches one of these prefixes, and it has no redirection or $(...) substitution.
+  allow:
+    - "ls"
+    - "pwd"
+    - "cat"
+    - "head"
+    - "tail"
+    - "wc"
+    - "echo"
+    - "grep"
+    - "rg"
+    - "git status"
+    - "git diff"
+    - "git log"
+    - "git show"
+    - "pytest"
+    - "python -m pytest"
+    - "python3 -m pytest"
+    - "uv run pytest"
+    - "python -m unittest"
+    - "ruff check"
+    - "mypy"
+  # A command is denied if ANY part of it matches one of these prefixes
+  # (also checked inside `sh -c "..."`).
+  deny:
+    - "sudo"
+    - "su"
+    - "git push"
+    - "git remote"
+    - "rm -rf /"
+    - "rm -rf /*"
+    - "rm -rf ~"
+    - "rm -rf ~/*"
+    - "curl"
+    - "wget"
+    - "ssh"
+    - "scp"
+    - "nc"
+    - "dd"
+    - "mkfs*"
+    - "shutdown"
+    - "reboot"
+    - "docker"

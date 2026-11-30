@@ -181,3 +181,60 @@ async def test_fake_provider_raises_when_script_runs_out() -> None:
     provider = FakeProvider([])
     with pytest.raises(AssertionError, match="ran out"):
         await provider.complete([], [], CONFIG.generation_config())
+
+
+class SlowProvider(FakeProvider):
+    async def complete(self, messages, tools, config):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(5)
+        return await super().complete(messages, tools, config)
+
+
+def looping_script(n: int = 10) -> list[ProviderResponse]:
+    return [
+        tool_response(ToolCall(id=f"c{i}", name="double", arguments={"x": i}), usage=USAGE)
+        for i in range(n)
+    ]
+
+
+async def test_cost_budget_stops_before_next_call() -> None:
+    provider = FakeProvider(looping_script())
+    config = CONFIG.model_copy(update={"max_cost_usd": 10.0, "max_steps": 10})
+    result = await run_agent("loop", config, provider, registry())
+    # $4 per step: stops once spend reaches $10, i.e. after step 3 ($12)
+    assert result.stop_reason is StopReason.MAX_COST
+    assert result.steps == 3
+    assert result.error is not None
+    assert "budget $10.00" in result.error
+
+
+async def test_token_budget() -> None:
+    provider = FakeProvider(looping_script())
+    config = CONFIG.model_copy(update={"max_total_tokens": 1_500_000, "max_steps": 10})
+    result = await run_agent("loop", config, provider, registry())
+    assert result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.steps == 2
+
+
+async def test_wall_clock_budget_interrupts_a_slow_step() -> None:
+    provider = SlowProvider([text_response("too late")])
+    config = CONFIG.model_copy(update={"max_wall_seconds": 0.1})
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    result = await run_agent("x", config, provider, registry())
+    assert loop.time() - start < 2
+    assert result.stop_reason is StopReason.MAX_TIME
+    assert result.error is not None
+    assert "0.1s" in result.error
+
+
+async def test_cost_budget_requires_a_known_price() -> None:
+    config = RunConfig(model="openai:unpriced", max_cost_usd=1.0)
+    with pytest.raises(ValueError, match="no price"):
+        await run_agent("x", config, FakeProvider([]), registry())
+
+
+async def test_final_answer_wins_over_budget_on_same_step() -> None:
+    provider = FakeProvider([text_response("done", usage=USAGE)])
+    config = CONFIG.model_copy(update={"max_cost_usd": 1.0})
+    result = await run_agent("x", config, provider, registry())
+    assert result.stop_reason is StopReason.COMPLETED
