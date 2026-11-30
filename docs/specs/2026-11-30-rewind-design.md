@@ -124,9 +124,9 @@ Chosen because it covers the full stack hiring managers ask about, while the rep
 
 ### 5.3 Providers
 - One interface: `async def complete(messages, tools, config) -> ProviderResponse` with normalised tool calls, usage and stop reason.
-- Implementations: Anthropic (default, `claude-sonnet-5-5`), OpenAI, Ollama (OpenAI-compatible endpoint).
+- Implementations: Anthropic (default, `claude-opus-5-5`), OpenAI, Ollama (OpenAI-compatible endpoint).
 - A pricing table for cost tracking per model, kept in one file.
-- Retries with exponential backoff on rate limits and 5xx errors; every retry is recorded as an event.
+- Retries on rate limits, 5xx and network errors come from the official SDKs (`max_retries`); Rewind maps the final failure to `ProviderError`. Recording each retry as an event is part of M3.
 
 ### 5.4 Tools
 - A `@tool` decorator builds the JSON schema from type hints and the docstring (pydantic).
@@ -259,9 +259,9 @@ rewind/
 ## 8. Decisions made, and what's left to the builder
 
 **Decided**
-- Python 3.12 + `uv`; `typer` CLI; `pydantic` v2 models; `httpx`; official `anthropic`, `openai` and `mcp` SDKs; SQLite + JSONL storage; FastAPI + React/Vite UI; MIT licence.
+- Python 3.12 + `uv`; `typer` CLI; `pydantic` v2 models; official `anthropic`, `openai` and `mcp` SDKs; SQLite + JSONL storage; FastAPI + React/Vite UI; MIT licence.
 - Own agent loop, no agent framework.
-- Default model: Anthropic `claude-sonnet-5-5`; benchmark models: one Anthropic, one OpenAI, one local (Ollama).
+- Default model: Anthropic `claude-opus-5-5` (override with `--model` or `default_model`); benchmark models: one Anthropic, one OpenAI, one local (Ollama).
 - Replay is strict by default and is used to test Rewind itself.
 - Every eval task has at least one deterministic check.
 

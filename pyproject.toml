@@ -9,12 +9,19 @@ requires-python = ">=3.12"
 authors = [{ name = "Venu" }]
 keywords = ["ai", "agents", "llm", "mcp", "evals", "replay", "observability"]
 classifiers = [
+  "Operating System :: OS Independent",
+  "Intended Audience :: Developers",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Development Status :: 2 - Pre-Alpha",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
 dependencies = [
+    "anthropic>=2.14.0",
+    "openai>=3.60.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "typer>=0.29.3",
@@ -38,6 +45,8 @@ dev = [
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
 ]
 
@@ -47,7 +56,35 @@ target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PTH", "N"]
+select = [
+  "E", "W", "F",   # pycodestyle, pyflakes
+  "I",             # isort
+  "B",             # bugbear
+  "UP",            # pyupgrade
+  "SIM", "RUF", "PTH", "N",
+  "S",             # bandit (security)
+  "ASYNC",         # async pitfalls
+  "PT",            # pytest style
+  "T20",           # no print()
+  "D",             # docstrings
+  "TC",            # type-checking imports
+  "PL",            # pylint subset
+]
+ignore = [
+  "D105", "D107",  # magic methods / __init__ documented on the class
+  "PLR0911", "PLR0913", "PLR2004",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic resolves annotations at runtime, so their imports must stay real imports.
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D", "PLR2004", "S106"]
+"src/rewind/cli.py" = ["PLR0917"]  # Typer maps every CLI option to a parameter
 
 [tool.mypy]
 files = ["src"]
@@ -57,5 +94,17 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not live' --cov=rewind --cov-report=term-missing"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = ["live: hits real LLM APIs (skipped by default)"]
+
+[tool.coverage.run]
+branch = true
+source = ["rewind"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]

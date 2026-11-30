@@ -12,18 +12,21 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import Field, SecretStr, ValidationError
-from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+from rewind.errors import ConfigError
+from rewind.providers.pricing import ModelPrice
+
+if TYPE_CHECKING:
+    from pydantic.fields import FieldInfo
+
+__all__ = ["CONFIG_FILENAME", "DEFAULT_MODEL", "ConfigError", "Settings", "load_settings"]
+
+DEFAULT_MODEL = "claude-opus-5-5"
 CONFIG_FILENAME = "config.toml"
-
-
-class ConfigError(Exception):
-    """Raised when Rewind's configuration cannot be loaded."""
 
 
 def rewind_home() -> Path:
@@ -48,6 +51,8 @@ class _TomlFileSource(PydanticBaseSettingsSource):
 
 
 class Settings(BaseSettings):
+    """Rewind settings. See ``ARCHITECTURE.md`` for every key and its env var."""
+
     model_config = SettingsConfigDict(
         env_prefix="REWIND_",
         case_sensitive=False,
@@ -60,6 +65,7 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="anthropic_api_key")
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="openai_api_key")
     ollama_host: str = Field(default="http://localhost:11434", validation_alias="ollama_host")
+    pricing: dict[str, ModelPrice] = Field(default_factory=dict)
 
     @classmethod
     def settings_customise_sources(
@@ -70,6 +76,7 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Order sources: explicit arguments, then env vars, then ``config.toml``."""
         return (init_settings, env_settings, _TomlFileSource(settings_cls))
 
 

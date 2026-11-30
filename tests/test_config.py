@@ -13,7 +13,7 @@ def write_config(home: Path, text: str) -> None:
 def test_defaults_without_file(rewind_home: Path) -> None:
     settings = load_settings()
     assert settings.home == rewind_home
-    assert settings.default_model == DEFAULT_MODEL == "claude-sonnet-5-5"
+    assert settings.default_model == DEFAULT_MODEL == "claude-opus-5-5"
     assert settings.ollama_host == "http://localhost:11434"
     assert settings.anthropic_api_key is None
     assert settings.openai_api_key is None
@@ -74,3 +74,9 @@ def test_wrong_type_raises_config_error(rewind_home: Path) -> None:
     write_config(rewind_home, "default_model = 42\n")
     with pytest.raises(ConfigError):
         load_settings()
+
+
+def test_pricing_overrides_from_toml(rewind_home: Path) -> None:
+    write_config(rewind_home, '[pricing."openai:gpt-x"]\ninput = 1.0\noutput = 2.0\n')
+    settings = load_settings()
+    assert settings.pricing["openai:gpt-x"].output == 2.0

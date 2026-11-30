@@ -40,19 +40,20 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M1: Agent loop + providers
 **Goal:** a working agent loop on three models, with no framework.
 
-- [ ] **M1.1** `events.py`: pydantic models for `Message`, `ToolCall`, `ToolResult`, `Usage`, `ProviderResponse`, `RunConfig`, `RunResult`, `StopReason`.
-- [ ] **M1.2** `providers/base.py`: `Provider` protocol, `async complete(messages, tools, config) -> ProviderResponse`.
-- [ ] **M1.3** `providers/anthropic.py`: messages + tool use + usage → normalised response.
-- [ ] **M1.4** `providers/openai.py`: chat completions / tool calls → same normalised response.
-- [ ] **M1.5** `providers/ollama.py`: reuse the OpenAI provider with a different base URL.
-- [ ] **M1.6** `providers/pricing.py`: per-model input and output price table; `cost(usage, model)`.
-- [ ] **M1.7** Retry wrapper: exponential backoff + jitter on 429 and 5xx, max 5 attempts.
-- [ ] **M1.8** `tools/registry.py`: `@tool` decorator → JSON schema from type hints and docstring; registry lookup; argument validation; turn exceptions into error results the model can read.
-- [ ] **M1.9** `loop.py`: the `while` loop with `max_steps` and stop reasons; returns `RunResult` with totals.
-- [ ] **M1.10** `FakeProvider` for tests (scripted responses), plus loop tests: normal finish, max steps, malformed tool args, tool raises, unknown tool.
-- [ ] **M1.11** `rewind run "<task>" --model M` with one toy tool (`calculator` or `get_time`) and streamed text output.
+- [x] **M1.1** `models.py`: frozen Pydantic models for `Message`, `TextBlock`, `ToolCall`, `ToolResult`, `ProviderBlock` (opaque blocks such as Claude thinking, sent back unchanged), `Usage`, `ProviderResponse`, `GenerationConfig`, `RunResult`, `StopReason`. (`events.py` is kept for the M3 event log.)
+- [x] **M1.2** `providers/base.py`: `Provider` protocol, `async complete(messages, tools, config) -> ProviderResponse`.
+- [x] **M1.3** `providers/anthropic.py`: messages + tool use + usage → normalised response; effort via `output_config`; server-side refusal fallbacks on supported models.
+- [x] **M1.4** `providers/openai.py`: chat completions / tool calls → same normalised response.
+- [x] **M1.5** `OllamaProvider` (in `providers/openai.py`): the OpenAI provider with a local base URL.
+- [x] **M1.6** `providers/pricing.py`: per-model input and output price table; `cost(usage, model)`.
+- [x] **M1.7** Retries: both official SDKs already retry 408/409/429/5xx and connection errors with backoff, so Rewind configures `max_retries=5` instead of re-implementing it, and maps the final failure to `ProviderError(retryable=...)`. Recording each retry as an event moves to M3.
+- [x] **M1.8** `tools/registry.py`: `@tool` decorator → JSON schema from type hints and docstring; registry lookup; argument validation; turn exceptions into error results the model can read.
+- [x] **M1.9** `loop.py`: the `while` loop with `max_steps` and stop reasons; returns `RunResult` with totals.
+- [x] **M1.10** `FakeProvider` for tests (scripted responses), plus loop tests: normal finish, max steps, malformed tool args, tool raises, unknown tool.
+- [x] **M1.11** `rewind run "<task>" --model M` with demo tools (`calculator`, `current_time`), live tool activity and a cost summary. Token streaming moves to M8 (the UI), since non-streaming responses are simpler to record and replay.
 
 **Done when:** the same prompt works on Anthropic, OpenAI and Ollama; loop tests pass with no network.
+**Status:** code and offline tests done (105 tests, 97% coverage). The live check (`uv run pytest -m live`) still needs API keys / a local Ollama.
 **You learn:** how tool calling really works across providers, and how they differ.
 
 ---

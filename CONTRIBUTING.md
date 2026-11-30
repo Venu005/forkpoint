@@ -24,10 +24,17 @@ uv run mypy                  # strict type-check of src/
 uv run pytest                # tests (no network, no API keys needed)
 ```
 
-Tests never call real LLM APIs. Anything that does is marked `@pytest.mark.live` and is skipped in CI.
+Tests never call real LLM APIs. Anything that does is marked `@pytest.mark.live` and is skipped by default. To run them with your own keys:
+
+```bash
+ANTHROPIC_API_KEY=... uv run pytest -m live
+```
 
 ## Workflow
 
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`.
+- Public functions and classes have Google-style docstrings and full type hints (`mypy --strict`).
+- Coverage must stay at or above 90% (enforced by `pytest`).
 - Work is tracked by milestone in [docs/tasks.md](docs/tasks.md). Reference task ids (e.g. `M2.3`) in commits and PRs.
 - Write the test first, keep PRs small, and update docs when behaviour changes.
 - Design decisions live in [docs/specs/](docs/specs/). Propose bigger changes in an issue first.
