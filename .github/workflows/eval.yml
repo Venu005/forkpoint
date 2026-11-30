@@ -1,7 +1,8 @@
 name: Agent eval
 
 # Runs the smoke subset of the benchmark when a change could affect agent behaviour.
-# Needs an ANTHROPIC_API_KEY repository secret; without it the job skips with a notice.
+# Needs an OPENAI_API_KEY repository secret; without it the job skips with a notice.
+# Uses the same model and judge as bench/baseline.json, so results are comparable.
 on:
   pull_request:
     paths:
@@ -24,13 +25,13 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     env:
-      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      HAS_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Skip without an API key
         if: env.HAS_KEY != 'true'
-        run: echo "::notice::No ANTHROPIC_API_KEY secret; skipping the agent eval."
+        run: echo "::notice::No OPENAI_API_KEY secret; skipping the agent eval."
 
       - name: Forkpoint eval (smoke subset)
         if: env.HAS_KEY == 'true'
@@ -38,7 +39,8 @@ jobs:
         with:
           bench: bench
           tag: smoke
-          models: claude-opus-5-5
+          models: openai:gpt-5.4-mini
+          judge-model: openai:gpt-5.5
           baseline: bench/baseline.json
           fail-under: "5"
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from forkpoint.errors import ConfigError, ProviderError
-from forkpoint.evals.baseline import Baseline, compare, make_baseline
+from forkpoint.evals.baseline import Baseline, BaselineModel, compare, make_baseline
 from forkpoint.evals.report import categorize, percentile, to_markdown
 from forkpoint.evals.runner import EvalOptions, JudgeUnavailableError, eval_policy, run_suite
 from forkpoint.evals.task import EvalTask, load_suite
@@ -371,3 +371,27 @@ def test_categorize_only_blames_errored_checks_when_nothing_else_failed() -> Non
     assert categorize(False, "completed", check_errored=True) == "error"
     assert categorize(False, "completed") == "wrong"
     assert categorize(True, "completed", check_errored=True) is None
+
+
+async def test_a_subset_run_is_compared_with_the_same_tasks_in_the_baseline(
+    tmp_path: Path,
+) -> None:
+    # The baseline already failed qa-name; only fix-add passed (50% overall).
+    baseline = Baseline(
+        suite="bench",
+        trials=1,
+        models={
+            "claude-opus-5-5": BaselineModel(pass_rate=50.0, tasks={"fix-add": 1.0, "qa-name": 0.0})
+        },
+    )
+    tasks = load_suite(make_bench(tmp_path / "bench"), task_glob="qa-*")
+    report = await run_suite(
+        tasks,
+        EvalOptions(models=["claude-opus-5-5"]),
+        provider_factory={"claude-opus-5-5": bad()}.__getitem__,
+        sandboxes=tmp_path / "sb",
+    )
+    comparison = compare(report, baseline, fail_under=5)
+    assert not comparison.regressed  # qa-name failed before too
+    assert comparison.models[0].before == 0.0
+    assert comparison.models[0].after == 0.0

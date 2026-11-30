@@ -101,12 +101,16 @@ regresses against the baseline:
   with:
     bench: bench
     tag: smoke
-    models: claude-opus-5-5
+    models: openai:gpt-5.4-mini       # or claude-opus-5-5 with anthropic-api-key
+    judge-model: openai:gpt-5.5
     baseline: bench/baseline.json
-    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+    openai-api-key: ${{ secrets.OPENAI_API_KEY }}
 ```
 
 This repo's `.github/workflows/eval.yml` runs the smoke subset on pull requests that touch
 prompts, the loop, context handling, tools or the benchmark. It skips with a notice when the
-repository has no `ANTHROPIC_API_KEY` secret. To cut cost, set `models` to
-`anthropic:claude-haiku-5-5`.
+repository has no `OPENAI_API_KEY` secret. It uses the same model and judge as
+`bench/baseline.json`; a baseline only gates models it contains.
+
+When a run covers only some tasks (like the smoke subset), it's compared with the baseline's
+pass rate on those same tasks, not with the whole suite's.

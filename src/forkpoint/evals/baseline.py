@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 from forkpoint.errors import ConfigError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
     from forkpoint.evals.report import EvalReport
@@ -119,6 +120,14 @@ class Comparison:
         return "\n".join(lines)
 
 
+def _pass_rate_on(saved: BaselineModel, tasks: Iterable[str]) -> float:
+    """The baseline's pass rate on ``tasks`` only, so a subset run is compared fairly."""
+    shared = [saved.tasks[t] for t in tasks if t in saved.tasks]
+    if not shared or len(shared) == len(saved.tasks):
+        return saved.pass_rate
+    return 100.0 * sum(shared) / len(shared)
+
+
 def compare(report: EvalReport, baseline: Baseline, fail_under: float) -> Comparison:
     """Compare ``report`` with ``baseline``; only models present in both are gated."""
     deltas: list[ModelDelta] = []
@@ -130,8 +139,10 @@ def compare(report: EvalReport, baseline: Baseline, fail_under: float) -> Compar
             new_models.append(model)
             continue
         now = report.summary(model).pass_rate
-        deltas.append(ModelDelta(model, saved.pass_rate, now, now < saved.pass_rate - fail_under))
-        for task, after in report.task_pass_fraction(model).items():
+        fractions = report.task_pass_fraction(model)
+        rate_before = _pass_rate_on(saved, fractions.keys())
+        deltas.append(ModelDelta(model, rate_before, now, now < rate_before - fail_under))
+        for task, after in fractions.items():
             before = saved.tasks.get(task)
             if before is not None and after < before:
                 worse.append((model, task, before, after))
