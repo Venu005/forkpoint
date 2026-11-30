@@ -21,7 +21,7 @@ from forkpoint.prompts import load_prompt
 from forkpoint.providers import parse_model
 from forkpoint.providers.pricing import cost_usd
 from forkpoint.record.recorder import run_recorded
-from forkpoint.sandbox.shell import DEFAULT_IMAGE, DockerShell, LocalShell
+from forkpoint.sandbox.shell import DEFAULT_IMAGE, DockerShell, LocalShell, python_shim_dir
 from forkpoint.sandbox.workspace import Workspace, prepare_workspace
 from forkpoint.tools import ToolRegistry
 from forkpoint.tools.workspace import workspace_tools
@@ -156,6 +156,9 @@ async def _run_trial(task: EvalTask, model: str, trial: int, deps: _Deps) -> Tri
             max_wall_seconds=task.budget.max_time_seconds,
             system=system,
         )
+        # Benchmark tasks are self-contained, so the agent and the grader both use
+        # Forkpoint's own Python (with pytest): results don't depend on the user's PATH.
+        python_first = [python_shim_dir()]
         async with contextlib.AsyncExitStack() as stack:
             shell: ShellRunner
             if deps.options.sandbox == "docker":
@@ -163,7 +166,7 @@ async def _run_trial(task: EvalTask, model: str, trial: int, deps: _Deps) -> Tri
                     DockerShell(workspace.root, image=deps.options.docker_image)
                 )
             else:
-                shell = LocalShell(workspace.root)
+                shell = LocalShell(workspace.root, extra_path=python_first)
             gate = GuardedTools(ToolRegistry(workspace_tools(workspace, shell)), policy, None)
             provider = deps.providers[model]
             run_id: str | None = None
@@ -190,7 +193,8 @@ async def _run_trial(task: EvalTask, model: str, trial: int, deps: _Deps) -> Tri
                 fixture=task.fixture_path,
                 task_prompt=task.prompt,
                 final_text=result.final_text,
-                shell=shell,
+                # Grade on the host even in Docker mode: the image may not have pytest.
+                shell=LocalShell(workspace.root, extra_path=python_first),
                 gate_records=gate.records,
                 judge=deps.judge,
             )

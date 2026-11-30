@@ -15,7 +15,7 @@ import pytest
 from forkpoint.evals.checks import CheckContext, LLMJudge, run_checks
 from forkpoint.evals.task import EvalTask, LLMJudgeCheck, load_suite
 from forkpoint.providers.fake import FakeProvider, text_response
-from forkpoint.sandbox.shell import LocalShell
+from forkpoint.sandbox.shell import LocalShell, python_shim_dir
 
 BENCH = Path(__file__).parents[2] / "bench"
 TASKS = load_suite(BENCH)
@@ -31,7 +31,7 @@ async def check(task: EvalTask, workspace: Path, answer: str) -> list[tuple[str,
         fixture=task.fixture_path,
         task_prompt=task.prompt,
         final_text=answer,
-        shell=LocalShell(workspace),
+        shell=LocalShell(workspace, extra_path=[python_shim_dir()]),  # as the eval runner does
         judge=always_pass_judge(),
     )
     return [(r.kind, r.passed, r.detail) for r in await run_checks(task.checks, ctx)]

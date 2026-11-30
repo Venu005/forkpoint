@@ -15,7 +15,9 @@ import typer
 import uvicorn
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
+from rich.text import Text
 
 from forkpoint import __version__
 from forkpoint.config import Settings, load_settings
@@ -95,7 +97,7 @@ def _root(
     try:
         ctx.obj = load_settings()
     except ConfigError as exc:
-        err_console.print(f"[red]Config error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Config error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
 
 
@@ -109,13 +111,15 @@ class _ConsoleObserver(LoopObserver):
 
     def on_response(self, step: int, response: ProviderResponse) -> None:
         if response.message.tool_calls and response.message.text:
-            console.print(f"[dim]step {step}:[/dim] {_preview(response.message.text)}")
+            console.print(f"[dim]step {step}:[/dim] {escape(_preview(response.message.text))}")
 
     def on_tool_result(self, step: int, call: ToolCall, result: ToolResult) -> None:
         args = json.dumps(call.arguments, ensure_ascii=False)
-        console.print(f"[cyan]→ {call.name}[/cyan]({_preview(args)})", highlight=False)
+        console.print(
+            f"[cyan]→ {escape(call.name)}[/cyan]({escape(_preview(args))})", highlight=False
+        )
         style = "red" if result.is_error else "green"
-        console.print(f"[{style}]← {_preview(result.content)}[/{style}]", highlight=False)
+        console.print(f"[{style}]← {escape(_preview(result.content))}[/{style}]", highlight=False)
 
 
 class ConsoleApprover:
@@ -125,11 +129,15 @@ class ConsoleApprover:
         """Show the call and read the answer from stdin."""
         args = json.dumps(call.arguments, indent=2, ensure_ascii=False)
         console.print(
-            Panel(args, title=f"{call.name} needs approval", subtitle=decision.reason),
+            Panel(
+                Text(args),
+                title=f"{escape(call.name)} needs approval",
+                subtitle=escape(decision.reason),
+            ),
             highlight=False,
         )
         while True:
-            answer = await asyncio.to_thread(console.input, "Allow? [y]es / [n]o / [a]lways: ")
+            answer = await asyncio.to_thread(console.input, r"Allow? \[y]es / \[n]o / \[a]lways: ")
             match answer.strip().lower():
                 case "y" | "yes":
                     return Approval.YES
@@ -172,7 +180,9 @@ def _auto_export(settings: Settings, store: RunStore, run_ids: list[str]) -> Non
                 headers=settings.otel_headers,
             )
         except (ExportError, ValueError) as exc:
-            err_console.print(f"[yellow]Trace export failed for {run_id}:[/yellow] {exc}")
+            err_console.print(
+                f"[yellow]Trace export failed for {run_id}:[/yellow] {escape(str(exc))}"
+            )
             return
 
 
@@ -323,7 +333,7 @@ def run(
             prepare_workspace(repo, sandbox_mode, settings.home / "sandboxes") if repo else None
         )
     except (UnknownModelError, ConfigError, ValueError, NotADirectoryError) as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
 
     if workspace is not None:
@@ -351,13 +361,13 @@ def run(
             )
         )
     except (SandboxError, MCPConnectionError, ForkpointError, ValueError) as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
 
     if result.final_text:
         console.print(result.final_text, markup=False, highlight=False)
     if result.error:
-        err_console.print(f"[red]Stopped:[/red] {result.error}", highlight=False)
+        err_console.print(f"[red]Stopped:[/red] {escape(result.error)}", highlight=False)
     console.print(f"[dim]{_summary(result)}[/dim]")
     if workspace is not None and workspace.is_copy:
         console.print(
@@ -403,7 +413,7 @@ def show(
         summary = store.get_run(run_ref)
         events = store.read_events(summary.id)
     except RunNotFoundError as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
     render_run(console, summary, events, step=step)
     if files:
@@ -428,7 +438,7 @@ def _show_step_files(store: RunStore, cassette: Cassette, step: int) -> None:
     try:
         patch = asyncio.run(snaps.diff(before, after))
     except SnapshotError as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
     console.rule(f"[bold]Files changed in step {step}[/bold]", align="left", style="dim")
     console.print(patch or "[dim](no file changes)[/dim]", markup=not patch, highlight=False)
@@ -438,7 +448,7 @@ def _load_events(store: RunStore, ref: str) -> list[Event]:
     try:
         return store.read_events(ref)
     except RunNotFoundError as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
 
 
@@ -510,7 +520,7 @@ def fork(
         ValueError,
         OSError,
     ) as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
     if cassette.run_id != run_id:
         console.print(
@@ -521,12 +531,12 @@ def fork(
     try:
         fork_id, result = asyncio.run(_fork(plan, settings, store, docker_image, mcp_servers))
     except (ForkError, SandboxError, SnapshotError, MCPConnectionError, ForkpointError) as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
     if result.final_text:
         console.print(result.final_text, markup=False, highlight=False)
     if result.error:
-        err_console.print(f"[red]Stopped:[/red] {result.error}", highlight=False)
+        err_console.print(f"[red]Stopped:[/red] {escape(result.error)}", highlight=False)
     console.print(f"[dim]{_summary(result)}[/dim]")
     _auto_export(settings, store, [fork_id])
     console.print(
@@ -612,7 +622,7 @@ def eval_command(
             parse_model(model)
         baseline = Baseline.load(compare_to) if compare_to else None
     except (ConfigError, UnknownModelError, ValueError) as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
 
     console.print(
@@ -752,7 +762,7 @@ def export(
     try:
         path = store.events_path(store.resolve_id(run_ref))
     except RunNotFoundError as exc:
-        err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
         raise typer.Exit(code=2) from exc
     if fmt == "otlp":
         target = endpoint or settings.otel_endpoint or DEFAULT_ENDPOINT
@@ -761,7 +771,7 @@ def export(
                 store.read_events(path.stem), endpoint=target, headers=settings.otel_headers
             )
         except ExportError as exc:
-            err_console.print(f"[red]Error:[/red] {exc}", highlight=False)
+            err_console.print(f"[red]Error:[/red] {escape(str(exc))}", highlight=False)
             raise typer.Exit(code=1) from exc
         console.print(f"Sent {spans} spans for {path.stem} to {target}", highlight=False)
         return

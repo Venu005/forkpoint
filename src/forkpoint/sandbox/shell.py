@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import signal
+import sys
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 from uuid import uuid4
 
@@ -23,7 +27,6 @@ from forkpoint.errors import ForkpointError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
-    from pathlib import Path
     from types import TracebackType
 
 # Environment variables passed through to commands. Everything else (API keys,
@@ -110,17 +113,41 @@ async def run_process(
     )
 
 
+def python_shim_dir() -> str:
+    """A folder whose ``python`` and ``python3`` run the interpreter Forkpoint runs on.
+
+    Evals put it first on PATH so grading (and benchmark agents) get a Python with pytest
+    however Forkpoint was installed, and even where no plain ``python`` exists. The entries
+    are small scripts that ``exec`` the full interpreter path: a symlink to a virtualenv's
+    Python can lose the virtualenv and fall back to the base interpreter.
+    """
+    digest = hashlib.sha256(sys.executable.encode()).hexdigest()[:12]
+    folder = Path(tempfile.gettempdir()) / f"forkpoint-python-{digest}"
+    folder.mkdir(parents=True, exist_ok=True)
+    script = f'#!/bin/sh\nexec "{sys.executable}" "$@"\n'
+    for name in ("python", "python3"):
+        target = folder / name
+        if not target.is_file() or target.read_text() != script:
+            target.write_text(script)
+            target.chmod(0o755)
+    return str(folder)
+
+
 class LocalShell:
     """Runs commands with ``/bin/sh`` in the workspace on this machine."""
 
-    def __init__(self, root: Path) -> None:
-        """Run commands with ``root`` as the working directory."""
+    def __init__(self, root: Path, *, extra_path: Sequence[str] = ()) -> None:
+        """Run commands in ``root``; ``extra_path`` folders go first on PATH."""
         self.root = root
+        self.extra_path = list(extra_path)
 
     async def run(self, command: str, timeout: float) -> ShellResult:
         """Run ``command`` in the workspace with a minimal environment."""
+        env = minimal_env()
+        if self.extra_path:
+            env["PATH"] = os.pathsep.join([*self.extra_path, env.get("PATH", "")])
         return await run_process(
-            ["/bin/sh", "-c", command], cwd=self.root, env=minimal_env(), timeout=timeout
+            ["/bin/sh", "-c", command], cwd=self.root, env=env, timeout=timeout
         )
 
 

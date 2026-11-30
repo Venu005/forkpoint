@@ -232,6 +232,7 @@ conventions.
 | `No Anthropic credentials found` | Set `ANTHROPIC_API_KEY` (step 3). |
 | `Can't tell which provider serves 'x'` | Add a prefix: `openai:x` or `ollama:x`. |
 | `Not run: … no one is available to approve it` | That command needed approval, but there was no terminal to answer in. Run in a normal terminal, or allow it in a `--policy` file. |
+| The agent's commands say `python: command not found` or `No module named pytest` | The agent uses your shell's PATH, like any command you run. Activate your project's environment before running Forkpoint (for example `source .venv/bin/activate`), or add a `FORKPOINT.md` that says how to run the tests (for example ``Run the tests with `uv run pytest` ``). The demo repo's notes tell the agent to use `uvx pytest -q`. Evals don't need this: grading always uses Forkpoint's own Python. |
 | `Could not start the Docker sandbox` | Start Docker, or use the default `--sandbox workdir`. |
 | The viewer says it "hasn't been built" | Run the npm build in step 7. |
 | `max_cost_usd is set but there is no price for …` | Add a price under `[pricing."openai:<model>"]` in `config.toml`, or drop `--max-cost`. |

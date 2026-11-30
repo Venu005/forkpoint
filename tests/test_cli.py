@@ -707,3 +707,46 @@ def test_fork_and_files_work_when_data_lives_under_home(
     forked = runner.invoke(app, ["fork", run_id, "--at", "2"])
     assert forked.exit_code == 0, forked.output
     assert "Files restored to step 2" in forked.output
+
+
+def test_live_output_keeps_square_brackets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Regression: Rich treated "[...]" in tool output, prompts and errors as style tags."""
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
+    provider = FakeProvider(
+        [
+            tool_response(ToolCall(id="r", name="read_file", arguments={"path": "pyproject.toml"})),
+            tool_response(
+                ToolCall(id="s", name="run_shell", arguments={"command": "printf '[x] list[str]'"})
+            ),
+            text_response("Use list[str] here."),
+        ]
+    )
+    use_fake(monkeypatch, provider)
+    monkeypatch.setattr(cli, "_make_approver", cli.ConsoleApprover)
+    result = runner.invoke(app, ["run", "check", "--repo", str(repo)], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "[tool.pytest.ini_options]" in result.output  # tool result preview
+    assert "Allow? [y]es / [n]o / [a]lways:" in result.output  # approval prompt
+    assert "printf '[x] list[str]'" in result.output  # approval panel
+    assert "← exit code 0 stdout: [x] list[str]" in result.output
+
+
+def test_error_messages_keep_square_brackets(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_fake(
+        monkeypatch,
+        FakeProvider(
+            [ProviderError("invalid value [foo] for list[str]", provider="x", retryable=False)]
+        ),
+    )
+    result = runner.invoke(app, ["run", "hi"])
+    assert "invalid value [foo] for list[str]" in result.output
+
+
+def test_demo_repo_notes_tell_the_agent_how_to_run_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = FakeProvider([text_response("ok")])
+    use_fake(monkeypatch, provider)
+    result = runner.invoke(app, ["run", "fix it", "--repo", str(DEMO_REPO)])
+    assert "Using project notes from FORKPOINT.md" in result.output
+    assert "uvx pytest -q" in (provider.requests[0].config.system or "")

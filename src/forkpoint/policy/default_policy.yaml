@@ -55,6 +55,7 @@ shell:
     - "python -m pytest"
     - "python3 -m pytest"
     - "uv run pytest"
+    - "uvx pytest"
     - "python -m unittest"
     - "ruff check"
     - "mypy"

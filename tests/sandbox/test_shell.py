@@ -13,6 +13,7 @@ from forkpoint.sandbox.shell import (
     SandboxError,
     ShellResult,
     minimal_env,
+    python_shim_dir,
 )
 
 
@@ -124,3 +125,19 @@ async def test_cancelling_a_command_kills_it(tmp_path: Path) -> None:
         await task
     await asyncio.sleep(1.2)
     assert not marker.exists()
+
+
+async def test_python_shim_gives_python_and_pytest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    shim = python_shim_dir()
+    shell = LocalShell(tmp_path, extra_path=[shim])
+    result = await shell.run(
+        "python -c 'import sys; print(sys.executable)' && python3 -m pytest --version", 30
+    )
+    assert result.exit_code == 0, result.render()
+    assert "pytest" in (result.stdout + result.stderr)
+    assert python_shim_dir() == shim  # cached and idempotent
+    plain = await LocalShell(tmp_path).run("echo $PATH", 10)
+    assert shim not in plain.stdout  # normal runs keep the user's PATH

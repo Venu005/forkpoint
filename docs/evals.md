@@ -46,6 +46,11 @@ trial's cost.
 Evals run unattended, so they use the built-in policy with `run_shell: allow` (the deny list
 still applies). A task can bring its own `policy:` file.
 
+**Results don't depend on your setup.** Benchmark tasks are self-contained Python projects, so
+during evals both the agent's shell and the grading checks put Forkpoint's own Python first on
+the PATH (as `python` and `python3`, with pytest installed), however Forkpoint was installed.
+Checks always run on the host, even with `--sandbox docker`.
+
 ## Metrics
 
 | Metric | Meaning |

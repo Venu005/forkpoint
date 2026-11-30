@@ -45,5 +45,8 @@ All notable changes to this project are documented here. The format follows
 - M0: package scaffold, `forkpoint` CLI skeleton, settings loading, CI.
 
 ### Fixed
+- Eval results depended on the user's PATH: with a global install, checks failed with `python: command not found`. The agent and the grader now use Forkpoint's own Python (pytest is now a dependency), and grading always runs on the host.
+- Square brackets in tool output, approval prompts and error messages were swallowed as terminal style tags (e.g. `list[str]` showed as `list`, and the prompt as `Allow? es / o / lways`).
+- The demo repo's `FORKPOINT.md` tells the agent how to run its tests; `uvx pytest` is on the default shell allowlist.
 - `fork`, `show --files` and the viewer's Files button failed with "workspace no longer exists" when Forkpoint's data folder is inside your home folder: recorded paths store the home folder as `~`, which is now expanded when read back (`local_path()`).
 - Benchmark checks disable pytest plugin auto-loading so results don't depend on the host environment; command check details show the end of stdout instead of unrelated stderr warnings.

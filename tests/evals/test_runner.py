@@ -261,3 +261,48 @@ def test_metrics_helpers() -> None:
     assert categorize(False, "refusal") == "refusal"
     assert categorize(False, "error") == "error"
     assert categorize(False, "completed") == "wrong"
+
+
+PYTEST_TASK = """
+id: needs-pytest
+prompt: The add function is wrong. Fix it.
+difficulty: easy
+checks:
+  - type: command
+    run: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q -p no:cacheprovider
+"""
+
+
+async def test_grading_works_even_without_python_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: checks used whatever `python` was on PATH (none, or one without pytest)."""
+    bench = tmp_path / "bench"
+    repo = bench / "needs-pytest" / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    (repo / "tests" / "test_calc.py").write_text(
+        "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
+    )
+    (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
+    (bench / "needs-pytest" / "task.yaml").write_text(PYTEST_TASK)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")  # no project Python, no pytest
+    edit = ToolCall(
+        id="e",
+        name="edit_file",
+        arguments={"path": "calc.py", "old_text": "a - b", "new_text": "a + b"},
+    )
+    test_run = ToolCall(
+        id="t", name="run_shell", arguments={"command": "python -m pytest -q -p no:cacheprovider"}
+    )
+    provider = TaskAwareProvider(
+        {FIX: [tool_response(edit), tool_response(test_run), text_response("Fixed.")]}
+    )
+    report = await run_suite(
+        load_suite(bench),
+        EvalOptions(models=["claude-opus-5-5"]),
+        provider_factory=lambda model: provider,
+        sandboxes=tmp_path / "sb",
+    )
+    result = report.results[0]
+    assert result.passed, result.checks

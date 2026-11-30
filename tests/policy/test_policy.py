@@ -52,6 +52,7 @@ def test_ordinary_paths_allowed(policy: Policy) -> None:
     "command",
     [
         "pytest -q",
+        "uvx pytest -q",
         "python -m pytest tests/",
         "ls -la && git status",
         "FOO=1 pytest",
