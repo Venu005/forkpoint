@@ -174,14 +174,15 @@ Each milestone is about **one weekend** and ends with something you can **demo**
 ## M8: Viewer UI
 **Goal:** a visual way to understand runs: great for the GIF and for interviews.
 
-- [ ] **M8.1** `ui/api.py` (FastAPI): `GET /runs`, `/runs/{id}`, `/runs/{id}/events`, `/diff?a=&b=`, `/evals/{report}`; localhost only.
-- [ ] **M8.2** React + Vite + TypeScript app in `ui/web/`; build output bundled into the Python package as static files.
-- [ ] **M8.3** Runs list page with filters.
-- [ ] **M8.4** Run timeline page: one row per step; expandable messages, tool input and output, tokens, cost, policy decisions; compaction markers.
-- [ ] **M8.5** Diff page: two runs side by side, first divergence highlighted.
-- [ ] **M8.6** Eval report page: task × model grid, click a cell to open the run.
-- [ ] **M8.7** `rewind ui` opens the browser; live updates for an in-progress run (polling or SSE).
+- [x] **M8.1** `ui/api.py` (FastAPI): `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/events`, `/api/runs/{id}/steps/{n}/files`, `POST /api/runs/{id}/replay`, `/api/diff?a=&b=`, `/api/evals[/{report}]`; localhost only.
+- [x] **M8.2** React + Vite + TypeScript app in `ui/web/`; build output bundled into the Python package as static files.
+- [x] **M8.3** Runs list page with filters.
+- [x] **M8.4** Run timeline page: one row per step; expandable messages, tool input and output, tokens, cost, policy decisions; compaction markers.
+- [x] **M8.5** Diff page: two runs side by side, first divergence highlighted.
+- [x] **M8.6** Eval report page: task × model grid, click a cell to open the run.
+- [x] **M8.7** `rewind ui` opens the browser; live updates for an in-progress run (polling or SSE).
 
+**Status:** done, checked in the browser at desktop and phone widths. Recording the GIF itself is part of M9. See [viewer.md](viewer.md).
 **Done when:** you can record the README GIF entirely in the UI: run list → timeline → fork → diff.
 **You learn:** shipping a small full-stack tool around a Python core.
 

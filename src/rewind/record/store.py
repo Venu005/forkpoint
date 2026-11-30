@@ -209,6 +209,16 @@ class RunStore:
         with closing(self._connect()) as db:
             return [RunSummary(**dict(row)) for row in db.execute(query, params)]
 
+    def list_children(self, run_id: str) -> list[RunSummary]:
+        """Runs forked from ``run_id``, oldest first."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                f"SELECT {_COLUMNS} FROM runs WHERE parent_run_id = ? "  # noqa: S608
+                "ORDER BY created_at, id",
+                (run_id,),
+            )
+            return [RunSummary(**dict(row)) for row in rows]
+
     def resolve_id(self, ref: str) -> str:
         """Turn ``last``, a full id, an id prefix or the random suffix into one run id.
 

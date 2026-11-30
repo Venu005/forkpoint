@@ -29,3 +29,7 @@ htmlcov/
 
 # UI build (later milestones)
 node_modules/
+
+# Built web viewer (built in CI and by the release workflow)
+src/rewind/ui/static/
+.claude/launch.json

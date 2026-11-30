@@ -165,7 +165,19 @@ async def test_deterministic_checks(ctx: CheckContext) -> None:
         True,
     ]
     assert "changed: a.py" in results[6].detail
-    assert results[2].detail.startswith("`exit 1`: exit code 1")
+    assert results[2].detail == "`exit 1`: exit code 1"
+
+
+async def test_command_detail_prefers_the_end_of_stdout(ctx: CheckContext) -> None:
+    noisy = CommandCheck(
+        run="echo 'FAILED test_x - assert 1 == 2'; echo 'DeprecationWarning: noise' >&2; exit 1"
+    )
+    result = await run_check(noisy, ctx)
+    output = result.detail.split("\n", 1)[1]  # the first line repeats the command
+    assert "FAILED test_x" in output
+    assert "DeprecationWarning" not in output
+    quiet = await run_check(CommandCheck(run="echo 'only on stderr' >&2; exit 1"), ctx)
+    assert "only on stderr" in quiet.detail
 
 
 async def test_whole_tree_unchanged_ignores_caches(ctx: CheckContext) -> None:

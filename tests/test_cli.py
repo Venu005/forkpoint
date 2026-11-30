@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from rewind import __version__, cli
-from rewind.cli import STUB_COMMANDS, app
+from rewind.cli import app
 from rewind.errors import ProviderError
 from rewind.models import ToolCall, Usage
 from rewind.providers.fake import FakeProvider, text_response, tool_response
@@ -18,11 +18,6 @@ from tests.evals.test_runner import bad, good, make_bench
 runner = CliRunner()
 
 V1_COMMANDS = ["run", "runs", "show", "replay", "fork", "diff", "eval", "export", "mcp", "ui"]
-
-
-def test_stub_list_matches_spec() -> None:
-    built = {"run", "runs", "show", "export", "replay", "fork", "diff", "eval", "mcp"}
-    assert built | set(STUB_COMMANDS) == set(V1_COMMANDS)
 
 
 def test_help_lists_all_commands() -> None:
@@ -36,19 +31,6 @@ def test_version() -> None:
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
     assert result.output.strip() == f"rewind {__version__}"
-
-
-@pytest.mark.parametrize("command", list(STUB_COMMANDS))
-def test_stub_commands_not_implemented(command: str) -> None:
-    result = runner.invoke(app, [command])
-    assert result.exit_code == 1
-    assert "not implemented yet" in result.output
-
-
-def test_stub_accepts_future_arguments() -> None:
-    result = runner.invoke(app, ["ui", "--port", "7777"])
-    assert result.exit_code == 1
-    assert "not implemented yet" in result.output
 
 
 def test_bad_config_is_one_line_error(rewind_home: Path) -> None:
@@ -667,3 +649,39 @@ def test_export_otlp_rejected_and_bad_format(monkeypatch: pytest.MonkeyPatch) ->
     finally:
         receiver.close()
     assert runner.invoke(app, ["export", "last", "--format", "xml"]).exit_code == 2
+
+
+def test_ui_command_starts_the_viewer(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: dict[str, Any] = {}
+    opened: list[str] = []
+    monkeypatch.setattr(
+        cli.uvicorn,
+        "run",
+        lambda app_, host, port, log_level: started.update(host=host, port=port, app=app_),
+    )
+    monkeypatch.setattr(
+        cli.threading,
+        "Timer",
+        lambda delay, fn, args: type("T", (), {"start": lambda self: opened.append(args[0])})(),
+    )
+    result = runner.invoke(app, ["ui", "--port", "7878"])
+    assert result.exit_code == 0, result.output
+    assert "Rewind viewer on http://127.0.0.1:7878/" in result.output
+    assert started["port"] == 7878
+    assert opened == ["http://127.0.0.1:7878/"]
+
+    exposed = runner.invoke(app, ["ui", "--host", "0.0.0.0", "--no-open"])
+    assert "no authentication" in exposed.output
+    assert started["host"] == "0.0.0.0"
+    assert len(opened) == 1
+
+
+def test_eval_reports_are_saved_for_the_viewer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rewind_home: Path
+) -> None:
+    bench = make_bench(tmp_path / "bench")
+    monkeypatch.setattr(cli, "create_provider", lambda ref, settings: good())
+    assert runner.invoke(app, ["eval", str(bench), "--no-record"]).exit_code == 0
+    saved = list((rewind_home / "evals").glob("*-bench.json"))
+    assert len(saved) == 1
+    assert json.loads(saved[0].read_text())["suite"] == "bench"

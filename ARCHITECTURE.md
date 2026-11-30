@@ -2,7 +2,7 @@
 
 The full design is in [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md). This file tracks what actually exists in the code.
 
-## Today (M7)
+## Today (M8)
 
 ```
 rewind run "task" --repo X
@@ -43,6 +43,8 @@ loop.run_agent ──▶ RecordingProvider ──▶ Provider.complete ──▶
 | `rewind.evals.report` | `TrialResult`, per-model metrics (pass rate, pass^k, pass@k, cost, p50/p95), Markdown |
 | `rewind.evals.baseline` | `Baseline`, `compare()` regression gate |
 | `rewind.mcp_server.server` | `build_server()`: MCP tools and resources over the run store (read-only unless `allow_run`) |
+| `rewind.ui.api` | FastAPI viewer backend: `/api` JSON (`run_view()` shapes steps server-side) + the built SPA |
+| `ui/web/` | React + TypeScript + Vite viewer (runs, timeline, compare, evals), built into `rewind/ui/static/` |
 | `rewind.otel.exporter` | `emit_spans()` / `export_run()`: recorded events → GenAI-convention spans → OTLP/HTTP |
 | `rewind.tools.mcp` | `MCPToolset` (stdio + streamable HTTP), `load_mcp_config`, safe `<server>__<tool>` names |
 | `rewind.record.events` | `Event`, `EventType`, `canonical_json()`, `content_hash()` |

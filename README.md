@@ -2,7 +2,7 @@
 
 **A flight recorder for AI agents.** An open-source agent harness where every run is recorded, can be replayed exactly, forked from any step, and checked in CI.
 
-> 🚧 Pre-alpha. Works today (M1–M6): an agent that edits and tests a project inside a sandbox behind a policy, uses tools from MCP servers, survives long tasks with compaction, and records every run, **replayable with zero model calls, forkable from any step, and diffable**, plus **evals with a 30-task benchmark and a GitHub Action that blocks quality regressions**. Runs are available to Claude Code and other MCP clients (`rewind mcp`) and exportable to any OpenTelemetry backend.
+> 🚧 Pre-alpha. Works today (M1–M6): an agent that edits and tests a project inside a sandbox behind a policy, uses tools from MCP servers, survives long tasks with compaction, and records every run, **replayable with zero model calls, forkable from any step, and diffable**, plus **evals with a 30-task benchmark and a GitHub Action that blocks quality regressions**. Runs are available to Claude Code and other MCP clients (`rewind mcp`), exportable to any OpenTelemetry backend, and browsable in a local web viewer (`rewind ui`).
 
 - Design spec: [docs/specs/2026-11-30-rewind-design.md](docs/specs/2026-11-30-rewind-design.md)
 - Task breakdown and milestones: [docs/tasks.md](docs/tasks.md)
@@ -23,6 +23,7 @@ uv run rewind show last     # step by step: model replies, tool calls, policy de
 uv run rewind replay last   # same run through today's code, 0 model calls: identical?
 uv run rewind fork last --at 3 --model openai:gpt-example   # same history, new model from step 3
 uv run rewind diff <run-a> <run-b>                          # where did they go different ways?
+uv run rewind ui                                            # the same, in a web viewer
 ```
 
 Evals:

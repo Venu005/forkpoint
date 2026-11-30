@@ -13,7 +13,7 @@ checks:
 - type: file_exists
   path: tests/test_slugify.py
 - type: command
-  run: python -m pytest -q -p no:cacheprovider
+  run: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q -p no:cacheprovider
 - type: command
   run: python check_mutants.py
 - type: file_unchanged

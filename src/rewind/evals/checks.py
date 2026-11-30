@@ -168,8 +168,12 @@ async def _run(check: Check, ctx: CheckContext) -> CheckResult:
         case CommandCheck():
             result = await ctx.shell.run(check.run, check.timeout_seconds)
             ok = result.exit_code == check.expect_exit and not result.timed_out
-            detail = f"`{check.run}`: {result.render()}"
-            return CheckResult("command", ok, detail[-_DETAIL_CHARS:])
+            status = "timed out" if result.timed_out else f"exit code {result.exit_code}"
+            # The end of stdout is where test runners summarise failures; stderr often
+            # carries unrelated warnings, so it's only shown when stdout is empty.
+            output = (result.stdout.strip() or result.stderr.strip())[-_DETAIL_CHARS:]
+            detail = f"`{check.run}`: {status}" + (f"\n{output}" if output else "")
+            return CheckResult("command", ok, detail)
         case FileExistsCheck():
             exists = (ctx.workspace / check.path).exists()
             return CheckResult(

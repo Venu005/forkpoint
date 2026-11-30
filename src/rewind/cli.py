@@ -6,10 +6,13 @@ import asyncio
 import contextlib
 import json
 import sys
+import threading
+import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, cast, get_args
 
 import typer
+import uvicorn
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
@@ -52,20 +55,14 @@ from rewind.tools import ToolRegistry
 from rewind.tools.demo import DEMO_TOOLS
 from rewind.tools.mcp import MCPConnectionError, MCPServerConfig, MCPToolset, load_mcp_config
 from rewind.tools.workspace import workspace_tools
+from rewind.ui.api import STATIC_DIR, create_app
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from rewind.evals.report import TrialResult
     from rewind.models import ProviderResponse, RunResult, ToolCall, ToolResult
     from rewind.policy.policy import Decision
     from rewind.record.events import Event
     from rewind.sandbox.shell import ShellRunner
-
-# command name -> (help text, milestone that implements it)
-STUB_COMMANDS: dict[str, tuple[str, str]] = {
-    "ui": ("Open the web trace viewer.", "M8"),
-}
 
 _PREVIEW_CHARS = 200
 _EFFORTS: tuple[str, ...] = get_args(Effort)
@@ -666,6 +663,10 @@ def eval_command(
     if summary_file is not None:
         summary_file.parent.mkdir(parents=True, exist_ok=True)
         summary_file.write_text(markdown, encoding="utf-8")
+    reports_dir = settings.home / "evals"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    report_name = f"{report.created_at:%Y%m%d-%H%M%S}-{report.suite}.json"
+    (reports_dir / report_name).write_text(report.model_dump_json(), encoding="utf-8")
     if save_baseline is not None:
         make_baseline(report).save(save_baseline)
         console.print(f"[dim]Baseline saved to {save_baseline}[/dim]", highlight=False)
@@ -772,21 +773,38 @@ def export(
         console.print(f"Wrote {len(text.splitlines())} events to {output}", highlight=False)
 
 
-def _make_stub(name: str, milestone: str) -> Callable[[], None]:
-    def stub() -> None:
-        err_console.print(f"`rewind {name}` is not implemented yet (planned for {milestone}).")
-        raise typer.Exit(code=1)
-
-    stub.__name__ = f"{name}_stub"
-    return stub
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
-for _name, (_help, _milestone) in STUB_COMMANDS.items():
-    app.command(
-        name=_name,
-        help=_help,
-        context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-    )(_make_stub(_name, _milestone))
+@app.command()
+def ui(
+    ctx: typer.Context,
+    port: Annotated[int, typer.Option(min=1, max=65535, help="Port to listen on.")] = 7777,
+    host: Annotated[
+        str, typer.Option(help="Interface to bind (no auth: keep it local).")
+    ] = "127.0.0.1",
+    open_browser: Annotated[
+        bool, typer.Option("--open/--no-open", help="Open the viewer in your browser.")
+    ] = True,
+) -> None:
+    """Open the web viewer: runs, step timelines, diffs, replay and eval reports."""
+    settings: Settings = ctx.obj
+    if host not in _LOOPBACK:
+        err_console.print(
+            f"[yellow]Warning:[/yellow] the viewer has no authentication; {host} may expose "
+            "your runs to the network."
+        )
+    if not (STATIC_DIR / "index.html").is_file():
+        err_console.print(
+            "[yellow]The web app isn't built in this checkout; only the API is served.[/yellow] "
+            "Build it with: npm --prefix ui/web ci && npm --prefix ui/web run build"
+        )
+    viewer = create_app(RunStore(settings.home), evals_dir=settings.home / "evals")
+    url = f"http://{host}:{port}/"
+    console.print(f"Rewind viewer on {url} (Ctrl-C to stop)", highlight=False)
+    if open_browser:
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    uvicorn.run(viewer, host=host, port=port, log_level="warning")
 
 
 def main() -> None:

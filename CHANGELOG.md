@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- M8: `rewind ui` web viewer (FastAPI + React/TypeScript/Vite): runs list, step timeline with policy decisions, compactions and per-step file diffs, compare view, one-click replay, eval reports; live updates for running runs.
+- M8: `rewind eval` saves reports to `$REWIND_HOME/evals/` for the viewer.
+
 - M7: `rewind mcp` (stdio / `--http`): MCP tools `list_runs`, `get_run`, `get_step`, `diff_runs`, `search_events`, `replay_run`, and `run_eval` with `--allow-run`; `rewind://runs` resources.
 - M7: OpenTelemetry export following the GenAI conventions: `rewind export --format otlp`, automatic export via `otel_endpoint`; Jaeger example.
 - M7: `python -m rewind`.
@@ -35,3 +38,6 @@ All notable changes to this project are documented here. The format follows
 - M1: `@tool` decorator that builds JSON schemas from type hints and docstrings; `ToolRegistry`.
 - M1: `rewind run` with demo `calculator` and `current_time` tools.
 - M0: package scaffold, `rewind` CLI skeleton, settings loading, CI.
+
+### Fixed
+- Benchmark checks disable pytest plugin auto-loading so results don't depend on the host environment; command check details show the end of stdout instead of unrelated stderr warnings.

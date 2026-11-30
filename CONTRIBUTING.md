@@ -30,6 +30,14 @@ Tests never call real LLM APIs. Anything that does is marked `@pytest.mark.live`
 ANTHROPIC_API_KEY=... uv run pytest -m live
 ```
 
+## Web viewer
+
+The viewer lives in `ui/web/` (React + TypeScript + Vite). See [docs/viewer.md](docs/viewer.md):
+
+```bash
+cd ui/web && npm ci && npm test && npm run typecheck && npm run format:check && npm run build
+```
+
 ## Workflow
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`.

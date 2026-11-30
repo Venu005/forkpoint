@@ -10,6 +10,6 @@ budget:
   max_time_seconds: 600
 checks:
 - type: command
-  run: python -m pytest -q -p no:cacheprovider
+  run: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q -p no:cacheprovider
 - type: file_unchanged
   path: tests
