@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from forkpoint import __version__
 from forkpoint.evals.report import EvalReport
 from forkpoint.record.events import Event, EventType
+from forkpoint.record.redact import local_path
 from forkpoint.record.store import RunNotFoundError
 from forkpoint.replay.cassette import Cassette
 from forkpoint.replay.diff import diff_runs
@@ -199,7 +200,7 @@ def create_app(  # noqa: PLR0915 - one nested function per route
         workspace = cassette.start.get("workspace")
         if not workspace or not before or not after:
             return {"diff": None, "reason": "no file snapshots for this step"}
-        snaps = WorkspaceSnapshots(Path(str(workspace)), store.snapshot_dir(run_id))
+        snaps = WorkspaceSnapshots(local_path(str(workspace)), store.snapshot_dir(run_id))
         try:
             return {"diff": await snaps.diff(before, after), "reason": None}
         except SnapshotError as exc:

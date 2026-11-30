@@ -180,3 +180,34 @@ def test_without_built_frontend(tmp_path: Path) -> None:
     page = client.get("/")
     assert "hasn't been built" in page.text
     assert client.get("/api/evals").json() == []
+
+
+async def test_files_endpoint_expands_home_in_recorded_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: recorded workspace paths use "~" for the home folder."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    store = RunStore(tmp_path / "home")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "notes.txt").write_text("v0\n")
+    ws = prepare_workspace(repo, "workdir", store.home / "sandboxes")
+    gate = GuardedTools(ToolRegistry(workspace_tools(ws, LocalShell(ws.root))), POLICY)
+    script = [
+        tool_response(
+            ToolCall(id="w", name="write_file", arguments={"path": "notes.txt", "content": "v1\n"})
+        ),
+        text_response("done"),
+    ]
+    run_id, _ = await run_recorded(
+        "edit", RunConfig(model="claude-opus-5-5"), FakeProvider(script), gate,
+        store=store, redactor=Redactor.from_environment(), gate=gate,
+        repo=str(repo), sandbox="workdir", workspace=str(ws.root), snapshot_root=ws.root,
+    )  # fmt: skip
+    client = TestClient(
+        create_app(store, evals_dir=tmp_path / "evals", static_dir=tmp_path / "none")
+    )
+    assert client.get(f"/api/runs/{run_id}").json()["view"]["workspace"].startswith("~/")
+    files = client.get(f"/api/runs/{run_id}/steps/1/files").json()
+    assert files["diff"] is not None, files
+    assert "+v1" in files["diff"]

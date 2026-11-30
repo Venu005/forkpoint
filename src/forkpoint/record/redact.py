@@ -26,6 +26,16 @@ SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )  # fmt: skip
 
 
+def local_path(recorded: str) -> Path:
+    """A path read back from a recording, usable on this machine.
+
+    The redactor writes the home folder as ``~`` so logs don't reveal usernames;
+    ``Path`` doesn't expand ``~`` by itself, so every reader of a recorded path
+    must go through here.
+    """
+    return Path(recorded).expanduser()
+
+
 class Redactor:
     """Replaces known secret values and secret-looking strings with ``[REDACTED]``."""
 

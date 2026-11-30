@@ -11,19 +11,20 @@ import asyncio
 import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from forkpoint.errors import ForkpointError
 from forkpoint.policy.policy import Policy
 from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import local_path
 from forkpoint.replay.cassette import Cassette, CassetteProvider, CassetteTools
 from forkpoint.replay.snapshot import WorkspaceSnapshots
 from forkpoint.sandbox.workspace import Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from forkpoint.loop import LoopObserver, RunConfig
     from forkpoint.models import RunResult
@@ -115,7 +116,7 @@ def _copy_original(plan: ForkPlan, dest_root: Path) -> tuple[Path, Path, str] | 
     snapshot = plan.cassette.steps[plan.at - 1].snapshot
     if not start.get("snapshots") or snapshot is None:
         raise ForkError("the run has no workspace snapshots (git was unavailable when it ran)")
-    original = Path(str(start["workspace"]))
+    original = local_path(str(start["workspace"]))
     if not original.is_dir():
         raise ForkError(f"the run's workspace {original} no longer exists")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")

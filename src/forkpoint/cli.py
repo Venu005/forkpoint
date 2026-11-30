@@ -33,7 +33,7 @@ from forkpoint.policy import Approval, Approver, GuardedTools, Policy
 from forkpoint.prompts import load_prompt
 from forkpoint.providers import create_provider, parse_model
 from forkpoint.record.recorder import run_recorded
-from forkpoint.record.redact import Redactor
+from forkpoint.record.redact import Redactor, local_path
 from forkpoint.record.store import RunNotFoundError, RunStore
 from forkpoint.record.view import render_diff, render_run, runs_table
 from forkpoint.replay.cassette import Cassette
@@ -424,7 +424,7 @@ def _show_step_files(store: RunStore, cassette: Cassette, step: int) -> None:
     if not before or not after:
         console.print("[yellow]No file snapshots for this step.[/yellow]")
         return
-    snaps = WorkspaceSnapshots(Path(workspace), store.snapshot_dir(cassette.run_id))
+    snaps = WorkspaceSnapshots(local_path(str(workspace)), store.snapshot_dir(cassette.run_id))
     try:
         patch = asyncio.run(snaps.diff(before, after))
     except SnapshotError as exc:

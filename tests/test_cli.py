@@ -685,3 +685,25 @@ def test_eval_reports_are_saved_for_the_viewer(
     saved = list((forkpoint_home / "evals").glob("*-bench.json"))
     assert len(saved) == 1
     assert json.loads(saved[0].read_text())["suite"] == "bench"
+
+
+def test_fork_and_files_work_when_data_lives_under_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, forkpoint_home: Path
+) -> None:
+    """Regression: logs store the home folder as "~"; readers must expand it again."""
+    monkeypatch.setenv("HOME", str(tmp_path))  # FORKPOINT_HOME (forkpoint_home) is under it
+    use_fake(monkeypatch, FakeProvider(_fix_script()))
+    monkeypatch.setattr(cli, "_make_approver", lambda: None)
+    parent = runner.invoke(app, ["run", "fix the tests", "--repo", str(DEMO_REPO)])
+    assert parent.exit_code == 0, parent.output
+    run_id = parent.output.split("Recorded as ")[1].split()[0]
+    start = json.loads((forkpoint_home / "runs" / f"{run_id}.jsonl").read_text().splitlines()[0])
+    assert start["payload"]["workspace"].startswith("~/")  # home redacted in the log
+
+    files = runner.invoke(app, ["show", run_id, "--step", "1", "--files"])
+    assert "+    start = (page - 1) * per_page" in files.output, files.output
+
+    use_fake(monkeypatch, FakeProvider([text_response("forked")]))
+    forked = runner.invoke(app, ["fork", run_id, "--at", "2"])
+    assert forked.exit_code == 0, forked.output
+    assert "Files restored to step 2" in forked.output

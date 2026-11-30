@@ -1,7 +1,10 @@
 from datetime import datetime
+from pathlib import Path
+
+import pytest
 
 from forkpoint.record.events import Event, EventType, canonical_json, content_hash
-from forkpoint.record.redact import REDACTED, Redactor
+from forkpoint.record.redact import REDACTED, Redactor, local_path
 
 
 def test_event_round_trips_through_json() -> None:
@@ -57,3 +60,9 @@ def test_home_directory_becomes_tilde() -> None:
 def test_longer_secret_wins_over_contained_one() -> None:
     redactor = Redactor(["abcdefgh", "abcdefgh-ijklmnop"])
     assert redactor.redact_text("abcdefgh-ijklmnop") == REDACTED
+
+
+def test_local_path_expands_the_redacted_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", "/Users/alice")
+    assert local_path("~/.forkpoint/sandboxes/x") == Path("/Users/alice/.forkpoint/sandboxes/x")
+    assert local_path("/abs/path") == Path("/abs/path")
