@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from rewind.record.events import Event, EventType, canonical_json, content_hash
-from rewind.record.redact import REDACTED, Redactor
+from forkpoint.record.events import Event, EventType, canonical_json, content_hash
+from forkpoint.record.redact import REDACTED, Redactor
 
 
 def test_event_round_trips_through_json() -> None:

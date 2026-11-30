@@ -1,9 +1,9 @@
 # Trace format
 
-Every run is stored as an append-only event log at `$REWIND_HOME/runs/<run-id>.jsonl`
-(one JSON object per line), plus a summary row in `$REWIND_HOME/runs.db`.
+Every run is stored as an append-only event log at `$FORKPOINT_HOME/runs/<run-id>.jsonl`
+(one JSON object per line), plus a summary row in `$FORKPOINT_HOME/runs.db`.
 
-`$REWIND_HOME` defaults to `~/.rewind`.
+`$FORKPOINT_HOME` defaults to `~/.forkpoint`.
 
 ## Event envelope
 
@@ -21,7 +21,7 @@ Every run is stored as an append-only event log at `$REWIND_HOME/runs/<run-id>.j
 
 | Type | Parent | Payload |
 |---|---|---|
-| `run.start` | none | `task`, `config` (model, budgets, prompt), `policy`, `rewind_version`, `repo`, `sandbox`, `workspace`, `snapshots`, `parent_run_id` / `fork_step` (forks) |
+| `run.start` | none | `task`, `config` (model, budgets, prompt), `policy`, `forkpoint_version`, `repo`, `sandbox`, `workspace`, `snapshots`, `parent_run_id` / `fork_step` (forks) |
 | `llm.request` | none | `request_hash`, `message_count`, `new_messages` (only messages added since the previous request), `config`, `tools_hash`, `tools` (only when the tool list changes), `workspace_snapshot` (git commit of the files before this step), `reset` (true when the history was replaced, e.g. after compaction; `new_messages` is then the full list). Summary requests made by compaction have `purpose: "compaction"` and are not loop steps |
 | `llm.response` | `llm.request` | `response` (message, finish reason, usage, model), `duration_ms` |
 | `tool.call` | `llm.response` | `call` (id, name, arguments) |

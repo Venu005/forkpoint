@@ -1,7 +1,7 @@
-from rewind.errors import ProviderError
-from rewind.models import ToolCall
-from rewind.providers.fake import text_response, tool_response
-from rewind.replay.diff import diff_runs
+from forkpoint.errors import ProviderError
+from forkpoint.models import ToolCall
+from forkpoint.providers.fake import text_response, tool_response
+from forkpoint.replay.diff import diff_runs
 
 from .conftest import Recorder, standard_script
 

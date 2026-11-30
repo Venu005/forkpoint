@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from rewind.replay.snapshot import SnapshotError, WorkspaceSnapshots, git_available
+from forkpoint.replay.snapshot import SnapshotError, WorkspaceSnapshots, git_available
 
 pytestmark = pytest.mark.skipif(not git_available(), reason="git not installed")
 

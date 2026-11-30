@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from rewind.sandbox.workspace import PathEscapeError, Workspace, prepare_workspace
+from forkpoint.sandbox.workspace import PathEscapeError, Workspace, prepare_workspace
 
 
 @pytest.fixture

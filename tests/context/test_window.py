@@ -1,5 +1,5 @@
-from rewind.context.window import context_window, estimate_tokens
-from rewind.models import Message, ProviderBlock, TextBlock, ToolCall, ToolResult
+from forkpoint.context.window import context_window, estimate_tokens
+from forkpoint.models import Message, ProviderBlock, TextBlock, ToolCall, ToolResult
 
 
 def test_context_window_lookup() -> None:

@@ -18,7 +18,7 @@ export function EvalsPage() {
         <div className="empty">
           <p>No eval reports yet.</p>
           <p className="muted">
-            Run <code>rewind eval bench/ --tag smoke</code> and its report shows up here.
+            Run <code>forkpoint eval bench/ --tag smoke</code> and its report shows up here.
           </p>
         </div>
       ) : (

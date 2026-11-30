@@ -22,24 +22,24 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from rewind.config import load_settings
-from rewind.errors import ProviderError
-from rewind.loop import RunConfig
-from rewind.models import ProviderResponse, ToolCall, Usage
-from rewind.policy import GuardedTools, Policy
-from rewind.prompts import load_prompt
-from rewind.providers import create_provider, parse_model
-from rewind.providers.base import Provider
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.record.events import Event, EventType
-from rewind.record.recorder import run_recorded
-from rewind.record.redact import Redactor
-from rewind.record.store import RunStore
-from rewind.sandbox.shell import LocalShell
-from rewind.sandbox.workspace import prepare_workspace
-from rewind.tools import ToolRegistry
-from rewind.tools.demo import DEMO_TOOLS
-from rewind.tools.workspace import workspace_tools
+from forkpoint.config import load_settings
+from forkpoint.errors import ProviderError
+from forkpoint.loop import RunConfig
+from forkpoint.models import ProviderResponse, ToolCall, Usage
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.prompts import load_prompt
+from forkpoint.providers import create_provider, parse_model
+from forkpoint.providers.base import Provider
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.record.events import Event, EventType
+from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.sandbox.shell import LocalShell
+from forkpoint.sandbox.workspace import prepare_workspace
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.demo import DEMO_TOOLS
+from forkpoint.tools.workspace import workspace_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "tests" / "fixtures" / "runs"
@@ -204,8 +204,8 @@ def _sanitise(events: list[Event], replacements: dict[str, str]) -> str:
 
 async def main(live: bool) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    home = Path(tempfile.mkdtemp(prefix="rewind-fixtures-"))
-    os.environ["REWIND_HOME"] = str(home)
+    home = Path(tempfile.mkdtemp(prefix="forkpoint-fixtures-"))
+    os.environ["FORKPOINT_HOME"] = str(home)
     store = RunStore(home)
     jobs: list[tuple[str, Scenario, Provider | None]] = [
         (name, fn, None) for name, fn in SCRIPTED.items()

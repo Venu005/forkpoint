@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from rewind.errors import ConfigError
-from rewind.evals.checks import (
+from forkpoint.errors import ConfigError
+from forkpoint.evals.checks import (
     CheckContext,
     LLMJudge,
     changed_files,
@@ -12,7 +12,7 @@ from rewind.evals.checks import (
     run_checks,
     workspace_diff,
 )
-from rewind.evals.task import (
+from forkpoint.evals.task import (
     CommandCheck,
     FileContainsCheck,
     FileExistsCheck,
@@ -23,11 +23,11 @@ from rewind.evals.task import (
     load_suite,
     load_task,
 )
-from rewind.models import ToolCall, Usage
-from rewind.policy.gate import GateRecord
-from rewind.policy.policy import Decision
-from rewind.providers.fake import FakeProvider, text_response
-from rewind.sandbox.shell import LocalShell
+from forkpoint.models import ToolCall, Usage
+from forkpoint.policy.gate import GateRecord
+from forkpoint.policy.policy import Decision
+from forkpoint.providers.fake import FakeProvider, text_response
+from forkpoint.sandbox.shell import LocalShell
 
 TASK_YAML = """
 id: fix-add

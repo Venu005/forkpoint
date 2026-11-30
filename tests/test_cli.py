@@ -8,11 +8,11 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from rewind import __version__, cli
-from rewind.cli import app
-from rewind.errors import ProviderError
-from rewind.models import ToolCall, Usage
-from rewind.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint import __version__, cli
+from forkpoint.cli import app
+from forkpoint.errors import ProviderError
+from forkpoint.models import ToolCall, Usage
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
 from tests.evals.test_runner import bad, good, make_bench
 
 runner = CliRunner()
@@ -30,12 +30,12 @@ def test_help_lists_all_commands() -> None:
 def test_version() -> None:
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
-    assert result.output.strip() == f"rewind {__version__}"
+    assert result.output.strip() == f"forkpoint {__version__}"
 
 
-def test_bad_config_is_one_line_error(rewind_home: Path) -> None:
-    rewind_home.mkdir(parents=True)
-    (rewind_home / "config.toml").write_text("default_model = \n")
+def test_bad_config_is_one_line_error(forkpoint_home: Path) -> None:
+    forkpoint_home.mkdir(parents=True)
+    (forkpoint_home / "config.toml").write_text("default_model = \n")
     result = runner.invoke(app, ["runs"])
     assert result.exit_code == 2
     assert "config error" in result.output.lower()
@@ -118,7 +118,7 @@ DEMO_REPO = Path(__file__).parents[1] / "examples" / "demo-repo"
 
 
 def test_repo_mode_fixes_bug_in_copy_and_leaves_original(
-    monkeypatch: pytest.MonkeyPatch, rewind_home: Path
+    monkeypatch: pytest.MonkeyPatch, forkpoint_home: Path
 ) -> None:
     original = (DEMO_REPO / "paginate.py").read_text()
     provider = FakeProvider(
@@ -157,7 +157,7 @@ def test_repo_mode_fixes_bug_in_copy_and_leaves_original(
     assert "Blocked by policy" in result.output  # git push denied
     assert "your original repo was not modified" in result.output
     assert (DEMO_REPO / "paginate.py").read_text() == original
-    copies = list((rewind_home / "sandboxes").glob("*/demo-repo/paginate.py"))
+    copies = list((forkpoint_home / "sandboxes").glob("*/demo-repo/paginate.py"))
     assert len(copies) == 1
     assert "(page - 1) * per_page" in copies[0].read_text()
     # the coding prompt was used
@@ -362,7 +362,7 @@ def test_replay_fork_diff_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_replay_reports_mismatch_and_exits_1(
-    monkeypatch: pytest.MonkeyPatch, rewind_home: Path
+    monkeypatch: pytest.MonkeyPatch, forkpoint_home: Path
 ) -> None:
     use_fake(
         monkeypatch,
@@ -374,7 +374,7 @@ def test_replay_reports_mismatch_and_exits_1(
         ),
     )
     run_id = runner.invoke(app, ["run", "add"]).output.split("Recorded as ")[1].split()[0]
-    log = rewind_home / "runs" / f"{run_id}.jsonl"
+    log = forkpoint_home / "runs" / f"{run_id}.jsonl"
     log.write_text(log.read_text().replace('"task":"add"', '"task":"subtract"', 1))
     result = runner.invoke(app, ["replay", run_id])
     assert result.exit_code == 1
@@ -469,15 +469,15 @@ def test_project_notes_are_added_to_the_prompt(
 ) -> None:
     repo = tmp_path / "proj"
     repo.mkdir()
-    (repo / "REWIND.md").write_text("Always run `make check` before finishing.")
+    (repo / "FORKPOINT.md").write_text("Always run `make check` before finishing.")
     provider = FakeProvider([text_response("ok")])
     use_fake(monkeypatch, provider)
     result = runner.invoke(app, ["run", "do it", "--repo", str(repo)])
     assert result.exit_code == 0, result.output
-    assert "Using project notes from REWIND.md" in result.output
+    assert "Using project notes from FORKPOINT.md" in result.output
     system = provider.requests[0].config.system or ""
     assert "coding agent" in system
-    assert "# Project notes (REWIND.md)" in system
+    assert "# Project notes (FORKPOINT.md)" in system
     assert "make check" in system
 
 
@@ -546,7 +546,7 @@ def test_eval_command_reports_saves_baseline_and_gates(
     )
     assert first.exit_code == 0, first.output
     assert "✓ fix-add · claude-opus-5-5 · trial 1" in first.output
-    assert (out / "report.md").read_text().startswith("## Rewind eval: bench")
+    assert (out / "report.md").read_text().startswith("## Forkpoint eval: bench")
     assert json.loads((out / "report.json").read_text())["trials"] == 2
     assert json.loads(baseline.read_text())["models"]["claude-opus-5-5"]["pass_rate"] == 100.0
     assert "completed" in runner.invoke(app, ["runs"]).output  # trials were recorded
@@ -627,7 +627,7 @@ def test_export_otlp_and_auto_export(monkeypatch: pytest.MonkeyPatch) -> None:
         assert content_type == "application/x-protobuf"
         assert size > 0
 
-        monkeypatch.setenv("REWIND_OTEL_ENDPOINT", receiver.url)
+        monkeypatch.setenv("FORKPOINT_OTEL_ENDPOINT", receiver.url)
         use_fake(monkeypatch, FakeProvider([text_response("again")]))
         assert runner.invoke(app, ["run", "again"]).exit_code == 0
         assert len(receiver.received) == 2  # exported automatically
@@ -639,7 +639,7 @@ def test_export_otlp_rejected_and_bad_format(monkeypatch: pytest.MonkeyPatch) ->
     receiver = _OTLPReceiver(status=400)
     try:
         use_fake(monkeypatch, FakeProvider([text_response("hi")]))
-        monkeypatch.setenv("REWIND_OTEL_ENDPOINT", receiver.url)
+        monkeypatch.setenv("FORKPOINT_OTEL_ENDPOINT", receiver.url)
         run = runner.invoke(app, ["run", "hi"])
         assert run.exit_code == 0  # a failed export never fails the run
         assert "Trace export failed" in run.output
@@ -666,7 +666,7 @@ def test_ui_command_starts_the_viewer(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     result = runner.invoke(app, ["ui", "--port", "7878"])
     assert result.exit_code == 0, result.output
-    assert "Rewind viewer on http://127.0.0.1:7878/" in result.output
+    assert "Forkpoint viewer on http://127.0.0.1:7878/" in result.output
     assert started["port"] == 7878
     assert opened == ["http://127.0.0.1:7878/"]
 
@@ -677,11 +677,11 @@ def test_ui_command_starts_the_viewer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_eval_reports_are_saved_for_the_viewer(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rewind_home: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, forkpoint_home: Path
 ) -> None:
     bench = make_bench(tmp_path / "bench")
     monkeypatch.setattr(cli, "create_provider", lambda ref, settings: good())
     assert runner.invoke(app, ["eval", str(bench), "--no-record"]).exit_code == 0
-    saved = list((rewind_home / "evals").glob("*-bench.json"))
+    saved = list((forkpoint_home / "evals").glob("*-bench.json"))
     assert len(saved) == 1
     assert json.loads(saved[0].read_text())["suite"] == "bench"

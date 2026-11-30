@@ -3,8 +3,8 @@
 ## Replay
 
 ```bash
-rewind replay RUN            # strict (default)
-rewind replay RUN --lenient  # warn on drift instead of failing
+forkpoint replay RUN            # strict (default)
+forkpoint replay RUN --lenient  # warn on drift instead of failing
 ```
 
 Replay runs the **real agent loop** again, but every model response and every tool
@@ -24,7 +24,7 @@ At the end, the outcome (stop reason, step count, final text) is compared too.
 
 ### How the fingerprint works
 
-`fingerprint_request()` in `rewind/record/recorder.py` is the single definition used by
+`fingerprint_request()` in `forkpoint/record/recorder.py` is the single definition used by
 both sides:
 
 1. Messages are converted to JSON and **redacted** (secrets become `[REDACTED]`, the home
@@ -42,7 +42,7 @@ A run stopped by its wall-clock limit or by a crash ends mid-step. Replay runs u
 recording runs out and reports *"matches the recording up to where it ends"*. A run that
 ended with a model error replays the same error at the same step.
 
-### Rewind tests itself this way
+### Forkpoint tests itself this way
 
 `tests/fixtures/runs/*.jsonl` are runs recorded through the real recorder. CI replays them
 strictly (`tests/replay/test_fixtures.py`). Reversing the order of tool results in the
@@ -53,8 +53,8 @@ change is intended, re-record with `uv run python scripts/record_fixtures.py` (a
 ## Fork
 
 ```bash
-rewind fork RUN --at 3 --model openai:gpt-example
-rewind fork RUN --at 3 --prompt new_prompt.md --policy strict.yaml --max-steps 40
+forkpoint fork RUN --at 3 --model openai:gpt-example
+forkpoint fork RUN --at 3 --prompt new_prompt.md --policy strict.yaml --max-steps 40
 ```
 
 Steps before `--at` are replayed from the recording. From step `--at` on, the run is
@@ -62,16 +62,16 @@ live, using the changed settings. The fork is recorded as a new run with `parent
 and `fork_step`.
 
 **Files.** In `workdir` and `docker` sandboxes the recorder commits the workspace to a
-separate bare git repository (`$REWIND_HOME/workspaces/<run-id>.git`) before every step
+separate bare git repository (`$FORKPOINT_HOME/workspaces/<run-id>.git`) before every step
 and at the end. A fork copies the original workspace and resets it to the snapshot taken
 just before step `--at`, so the live part sees exactly the files the original run saw.
 The project's own `.git` is never touched. Caches (`__pycache__`, `.venv`, build output...)
-are excluded from snapshots. `rewind show RUN --step N --files` shows a step's file changes.
+are excluded from snapshots. `forkpoint show RUN --step N --files` shows a step's file changes.
 
 ## Diff
 
 ```bash
-rewind diff RUN_A RUN_B
+forkpoint diff RUN_A RUN_B
 ```
 
 Aligns two runs by step and compares what the model did: tool calls (names and arguments)

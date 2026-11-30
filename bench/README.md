@@ -1,6 +1,6 @@
-# Rewind benchmark
+# Forkpoint benchmark
 
-30 small coding tasks for evaluating agents. Run with `rewind eval bench/`; details in
+30 small coding tasks for evaluating agents. Run with `forkpoint eval bench/`; details in
 [docs/evals.md](../docs/evals.md).
 
 | Difficulty | Tasks |

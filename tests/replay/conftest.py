@@ -6,15 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from rewind.loop import RunConfig
-from rewind.models import ProviderResponse, ToolCall
-from rewind.policy import GuardedTools, Policy
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.record.events import Event
-from rewind.record.recorder import run_recorded
-from rewind.record.redact import Redactor
-from rewind.record.store import RunStore
-from rewind.tools import ToolRegistry, tool
+from forkpoint.loop import RunConfig
+from forkpoint.models import ProviderResponse, ToolCall
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.record.events import Event
+from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.tools import ToolRegistry, tool
 
 POLICY = Policy.from_yaml("default: allow\ntools:\n  forbidden: deny\n")
 

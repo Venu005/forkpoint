@@ -1,5 +1,5 @@
 [project]
-name = "rewind-agent"
+name = "forkpoint"
 version = "0.0.1"
 description = "A flight recorder for AI agents: record, replay, fork, diff and evaluate agent runs."
 readme = "README.md"
@@ -34,17 +34,17 @@ dependencies = [
 ]
 
 [project.scripts]
-rewind = "rewind.cli:main"
+forkpoint = "forkpoint.cli:main"
 
 [project.urls]
-Repository = "https://github.com/Venu005/rewind"
+Repository = "https://github.com/Venu005/forkpoint"
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "rewind"
+module-name = "forkpoint"
 
 [dependency-groups]
 dev = [
@@ -56,6 +56,9 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261122",
+]
+docs = [
+    "mkdocs-material>=9.8.2",
 ]
 
 [tool.ruff]
@@ -96,7 +99,7 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseS
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D", "PLR2004", "S104", "S105", "S106", "S108"]  # fake secrets, paths, hosts
-"src/rewind/cli.py" = ["PLR0917"]  # Typer maps every CLI option to a parameter
+"src/forkpoint/cli.py" = ["PLR0917"]  # Typer maps every CLI option to a parameter
 "examples/**" = ["D", "S101"]
 "scripts/**" = ["D"]
 
@@ -108,7 +111,7 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m 'not live' --cov=rewind --cov-report=term-missing"
+addopts = "-ra --strict-markers -m 'not live' --cov=forkpoint --cov-report=term-missing"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
@@ -118,7 +121,7 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-source = ["rewind"]
+source = ["forkpoint"]
 
 [tool.coverage.report]
 fail_under = 90

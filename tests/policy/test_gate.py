@@ -1,9 +1,9 @@
 import asyncio
 
-from rewind.models import ToolCall
-from rewind.policy import Approval, GuardedTools, Policy
-from rewind.policy.policy import Decision
-from rewind.tools import ToolRegistry, tool
+from forkpoint.models import ToolCall
+from forkpoint.policy import Approval, GuardedTools, Policy
+from forkpoint.policy.policy import Decision
+from forkpoint.tools import ToolRegistry, tool
 
 POLICY = Policy.from_yaml(
     """

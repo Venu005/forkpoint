@@ -4,7 +4,7 @@ import sys
 
 from mcp.server.mcpserver import MCPServer
 
-server = MCPServer("rewind-test-server")
+server = MCPServer("forkpoint-test-server")
 
 
 @server.tool()

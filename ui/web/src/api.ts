@@ -1,4 +1,4 @@
-// Types mirror the JSON from rewind/ui/api.py.
+// Types mirror the JSON from forkpoint/ui/api.py.
 
 export interface RunSummary {
   id: string;

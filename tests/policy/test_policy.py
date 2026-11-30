@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from rewind.errors import ConfigError
-from rewind.models import ToolCall
-from rewind.policy import Policy
-from rewind.policy.policy import parse_command
+from forkpoint.errors import ConfigError
+from forkpoint.models import ToolCall
+from forkpoint.policy import Policy
+from forkpoint.policy.policy import parse_command
 
 
 def call(name: str, **arguments: object) -> ToolCall:

@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from rewind.evals.checks import CheckContext, LLMJudge, run_checks
-from rewind.evals.task import EvalTask, LLMJudgeCheck, load_suite
-from rewind.providers.fake import FakeProvider, text_response
-from rewind.sandbox.shell import LocalShell
+from forkpoint.evals.checks import CheckContext, LLMJudge, run_checks
+from forkpoint.evals.task import EvalTask, LLMJudgeCheck, load_suite
+from forkpoint.providers.fake import FakeProvider, text_response
+from forkpoint.sandbox.shell import LocalShell
 
 BENCH = Path(__file__).parents[2] / "bench"
 TASKS = load_suite(BENCH)

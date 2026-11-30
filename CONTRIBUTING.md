@@ -1,14 +1,14 @@
-# Contributing to Rewind
+# Contributing to Forkpoint
 
-Thanks for your interest! Rewind is early (pre-alpha), so issues and ideas are as welcome as code.
+Thanks for your interest! Forkpoint is early (pre-alpha), so issues and ideas are as welcome as code.
 
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/Venu005/rewind.git
-cd rewind
+git clone https://github.com/Venu005/forkpoint.git
+cd forkpoint
 uv sync
 uv run pre-commit install
 ```
@@ -37,6 +37,11 @@ The viewer lives in `ui/web/` (React + TypeScript + Vite). See [docs/viewer.md](
 ```bash
 cd ui/web && npm ci && npm test && npm run typecheck && npm run format:check && npm run build
 ```
+
+## Docs and releases
+
+- Docs site: `uv run --only-group docs mkdocs serve` (the build runs with `--strict` in CI).
+- Releases: see [docs/releasing.md](docs/releasing.md).
 
 ## Workflow
 

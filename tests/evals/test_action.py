@@ -30,3 +30,23 @@ def test_eval_workflow_uses_the_local_action_and_skips_without_a_key() -> None:
     )
     assert any("skipping" in s.get("run", "") for s in steps)
     assert workflow["permissions"] == {"contents": "read", "pull-requests": "write"}
+
+
+def test_every_workflow_pins_third_party_actions() -> None:
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text())
+        for name, job in workflow["jobs"].items():
+            for step in job.get("steps", []):
+                uses = step.get("uses")
+                if uses and not uses.startswith("./"):
+                    assert re.search(r"@[0-9a-f]{40}$", uses), (
+                        f"{path.name}:{name}: {uses} not pinned"
+                    )
+
+
+def test_release_and_docs_publish_only_when_triggered() -> None:
+    release = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+    assert list(release[True]) == ["release"]  # YAML parses the `on:` key as True
+    assert release["jobs"]["publish"]["permissions"] == {"id-token": "write"}
+    docs = yaml.safe_load((ROOT / ".github" / "workflows" / "docs.yml").read_text())
+    assert docs["jobs"]["deploy"]["if"] == "github.event_name == 'workflow_dispatch'"

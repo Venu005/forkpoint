@@ -18,8 +18,8 @@ htmlcov/
 .env.*
 !.env.example
 
-# Local Rewind data (runs, workspaces)
-.rewind/
+# Local Forkpoint data (runs, workspaces)
+.forkpoint/
 
 # OS / editors
 .DS_Store
@@ -31,5 +31,11 @@ htmlcov/
 node_modules/
 
 # Built web viewer (built in CI and by the release workflow)
-src/rewind/ui/static/
+src/forkpoint/ui/static/
 .claude/launch.json
+
+# MkDocs build output
+site/
+
+# Local launch materials (drafts, resume notes): never committed
+launch/

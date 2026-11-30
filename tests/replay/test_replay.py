@@ -2,11 +2,11 @@ import json
 
 import pytest
 
-from rewind.errors import ProviderError
-from rewind.loop import RunConfig
-from rewind.record.events import Event, EventType
-from rewind.replay.cassette import Cassette
-from rewind.replay.replayer import replay_events
+from forkpoint.errors import ProviderError
+from forkpoint.loop import RunConfig
+from forkpoint.record.events import Event, EventType
+from forkpoint.replay.cassette import Cassette
+from forkpoint.replay.replayer import replay_events
 
 from .conftest import Recorder, SlowProvider, standard_script
 
@@ -122,5 +122,5 @@ async def test_outcome_difference_detected(recorder: Recorder) -> None:
 
 
 def test_not_a_run_log() -> None:
-    with pytest.raises(ValueError, match="not a Rewind run log"):
+    with pytest.raises(ValueError, match="not a Forkpoint run log"):
         Cassette.from_events([])

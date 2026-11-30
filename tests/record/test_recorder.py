@@ -2,17 +2,17 @@ from pathlib import Path
 
 import pytest
 
-from rewind.errors import ProviderError
-from rewind.loop import RunConfig
-from rewind.models import ToolCall
-from rewind.policy import GuardedTools, Policy
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.record.events import EventType
-from rewind.record.recorder import Recorder, run_recorded
-from rewind.record.redact import REDACTED, Redactor
-from rewind.record.store import RunStore
-from rewind.replay.snapshot import SnapshotError, WorkspaceSnapshots
-from rewind.tools import ToolRegistry, tool
+from forkpoint.errors import ProviderError
+from forkpoint.loop import RunConfig
+from forkpoint.models import ToolCall
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.record.events import EventType
+from forkpoint.record.recorder import Recorder, run_recorded
+from forkpoint.record.redact import REDACTED, Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.replay.snapshot import SnapshotError, WorkspaceSnapshots
+from forkpoint.tools import ToolRegistry, tool
 
 SECRET = "sk-ant-api03-supersecretvalue123"
 POLICY = Policy.from_yaml("default: allow\ntools:\n  wipe: deny\n")

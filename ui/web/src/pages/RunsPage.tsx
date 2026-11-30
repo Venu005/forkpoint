@@ -57,7 +57,7 @@ export function RunsPage() {
         <div className="empty">
           <p>No runs yet.</p>
           <p className="muted">
-            Try <code>rewind run "fix the tests" --repo examples/demo-repo</code>
+            Try <code>forkpoint run "fix the tests" --repo examples/demo-repo</code>
           </p>
         </div>
       )}

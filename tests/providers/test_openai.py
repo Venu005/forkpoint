@@ -5,8 +5,8 @@ import openai
 import pytest
 from openai.types.chat import ChatCompletion
 
-from rewind.errors import ProviderError
-from rewind.models import (
+from forkpoint.errors import ProviderError
+from forkpoint.models import (
     FinishReason,
     GenerationConfig,
     Message,
@@ -16,7 +16,7 @@ from rewind.models import (
     ToolResult,
     ToolSpec,
 )
-from rewind.providers.openai import (
+from forkpoint.providers.openai import (
     OllamaProvider,
     OpenAIProvider,
     from_openai_response,

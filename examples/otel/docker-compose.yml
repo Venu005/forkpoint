@@ -1,9 +1,9 @@
-# Local Jaeger for viewing Rewind traces.
+# Local Jaeger for viewing Forkpoint traces.
 #
 #   docker compose -f examples/otel/docker-compose.yml up -d
-#   export REWIND_OTEL_ENDPOINT=http://localhost:4318     # every recorded run is exported
-#   uv run rewind export last --format otlp               # or export one run by hand
-#   open http://localhost:16686                           # service "rewind"
+#   export FORKPOINT_OTEL_ENDPOINT=http://localhost:4318     # every recorded run is exported
+#   uv run forkpoint export last --format otlp               # or export one run by hand
+#   open http://localhost:16686                           # service "forkpoint"
 services:
   jaeger:
     image: jaegertracing/jaeger:latest

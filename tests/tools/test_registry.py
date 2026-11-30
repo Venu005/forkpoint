@@ -3,10 +3,10 @@ from typing import Literal
 
 import pytest
 
-from rewind.errors import ToolError
-from rewind.models import ToolCall
-from rewind.tools import raw_tool
-from rewind.tools.registry import Tool, ToolRegistry, tool, truncate_output
+from forkpoint.errors import ToolError
+from forkpoint.models import ToolCall
+from forkpoint.tools import raw_tool
+from forkpoint.tools.registry import Tool, ToolRegistry, tool, truncate_output
 
 
 @tool

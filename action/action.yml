@@ -1,5 +1,5 @@
-name: Rewind eval
-description: Run a Rewind eval suite on a pull request, post the results, and fail if agent quality regresses.
+name: Forkpoint eval
+description: Run a Forkpoint eval suite on a pull request, post the results, and fail if agent quality regresses.
 author: Venu005
 branding:
   icon: rotate-ccw
@@ -43,7 +43,7 @@ inputs:
 outputs:
   report:
     description: Path to the Markdown report.
-    value: rewind-eval/report.md
+    value: forkpoint-eval/report.md
   exit-code:
     description: 0 when there was no regression, 1 on regression, 2 on configuration errors.
     value: ${{ steps.eval.outputs.exit_code }}
@@ -53,7 +53,7 @@ runs:
   steps:
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-    - name: Install Rewind
+    - name: Install Forkpoint
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -75,28 +75,28 @@ runs:
       run: |
         set +e
         args=(eval "$BENCH" --models "$MODELS" --trials "$TRIALS" --judge-model "$JUDGE_MODEL"
-              --output rewind-eval --summary-file rewind-eval/summary.md --no-record)
+              --output forkpoint-eval --summary-file forkpoint-eval/summary.md --no-record)
         if [ -n "$TAG" ]; then args+=(--tag "$TAG"); fi
         if [ -n "$BASELINE" ] && [ -f "$BASELINE" ]; then
           args+=(--compare "$BASELINE" --fail-under "$FAIL_UNDER")
         elif [ -n "$BASELINE" ]; then
           echo "::notice::Baseline $BASELINE not found; reporting without a regression gate."
         fi
-        rewind "${args[@]}"
+        forkpoint "${args[@]}"
         code=$?
         echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-        if [ -f rewind-eval/summary.md ]; then cat rewind-eval/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ -f forkpoint-eval/summary.md ]; then cat forkpoint-eval/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
         exit 0
 
     - name: Comment on the pull request
-      if: inputs.comment == 'true' && github.event_name == 'pull_request' && hashFiles('rewind-eval/summary.md') != ''
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && hashFiles('forkpoint-eval/summary.md') != ''
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
-        gh pr comment "$PR_NUMBER" --body-file rewind-eval/summary.md --edit-last --create-if-none \
-          || gh pr comment "$PR_NUMBER" --body-file rewind-eval/summary.md
+        gh pr comment "$PR_NUMBER" --body-file forkpoint-eval/summary.md --edit-last --create-if-none \
+          || gh pr comment "$PR_NUMBER" --body-file forkpoint-eval/summary.md
 
     - name: Fail on regression
       if: steps.eval.outputs.exit_code != '0'
@@ -104,5 +104,5 @@ runs:
       env:
         CODE: ${{ steps.eval.outputs.exit_code }}
       run: |
-        echo "::error::Rewind eval exited with $CODE (1 = agent quality regressed against the baseline)."
+        echo "::error::Forkpoint eval exited with $CODE (1 = agent quality regressed against the baseline)."
         exit "$CODE"

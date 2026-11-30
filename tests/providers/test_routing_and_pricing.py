@@ -1,12 +1,12 @@
 import pytest
 
-from rewind.config import load_settings
-from rewind.errors import UnknownModelError
-from rewind.models import Usage
-from rewind.providers import ModelRef, create_provider, parse_model
-from rewind.providers.anthropic import AnthropicProvider
-from rewind.providers.openai import OllamaProvider, OpenAIProvider
-from rewind.providers.pricing import ModelPrice, cost_usd
+from forkpoint.config import load_settings
+from forkpoint.errors import UnknownModelError
+from forkpoint.models import Usage
+from forkpoint.providers import ModelRef, create_provider, parse_model
+from forkpoint.providers.anthropic import AnthropicProvider
+from forkpoint.providers.openai import OllamaProvider, OpenAIProvider
+from forkpoint.providers.pricing import ModelPrice, cost_usd
 
 
 @pytest.mark.parametrize(

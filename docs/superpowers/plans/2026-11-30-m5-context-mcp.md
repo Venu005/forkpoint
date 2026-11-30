@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Long tasks survive their context window (compaction), projects can give the agent standing notes (`REWIND.md`), and the agent can use tools from any MCP server, all recorded and replayable.
+**Goal:** Long tasks survive their context window (compaction), projects can give the agent standing notes (`FORKPOINT.md`), and the agent can use tools from any MCP server, all recorded and replayable.
 
-**Spec:** [../../specs/2026-11-30-rewind-design.md](../../specs/2026-11-30-rewind-design.md) §5.4, §5.6; tasks M5.1–M5.8 in [../../tasks.md](../../tasks.md)
+**Spec:** [../../specs/2026-11-30-forkpoint-design.md](../../specs/2026-11-30-forkpoint-design.md) §5.4, §5.6; tasks M5.1–M5.8 in [../../tasks.md](../../tasks.md)
 
 ## Findings that shape the design
 - **Current Claude models check history edits.** A replayed thinking block is valid only if
@@ -13,7 +13,7 @@
   the summary replaces older turns, and every kept turn has its thinking blocks removed, so no
   pre-edit reasoning is replayed. After that the history is append-only again. Never compact
   mid tool round. (Anthropic's server-side compaction is the provider-specific alternative;
-  Rewind's is provider-neutral and recorded.)
+  Forkpoint's is provider-neutral and recorded.)
 - **MCP Python SDK is 2.x:** snake_case fields (`input_schema`, `is_error`), `MCPServer`
   replaces `FastMCP`, `streamable_http_client` uses `httpx2`.
 
@@ -39,6 +39,6 @@
 1. `context/window.py`: `context_window(qualified_model, override)`, `estimate_tokens(messages)`.
 2. `context/compaction.py`: `Compactor(provider, config)`, `COMPACTION_CALL` context var, `CompactionResult`; loop integration via `RunConfig.compact_at_tokens / compact_keep_turns / context_window`; `LoopObserver.on_compaction`.
 3. Recorder: purpose-aware requests, `reset` histories, `context.compaction` event; cassette compaction queue; view shows compactions.
-4. `context/memory.py`: `load_project_notes(root)` (`REWIND.md`, then `AGENTS.md`).
+4. `context/memory.py`: `load_project_notes(root)` (`FORKPOINT.md`, then `AGENTS.md`).
 5. `tools/mcp.py`: `load_mcp_config(path)`, `MCPToolset` (async context manager) → `Tool`s via `Tool.raw()`; policy tool-name globs.
 6. CLI `--mcp-config`, `--context-window`; `examples/mcp.json`; docs.

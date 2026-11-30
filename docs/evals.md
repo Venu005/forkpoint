@@ -1,14 +1,14 @@
 # Evals
 
 ```bash
-rewind eval bench/ --models claude-opus-5-5,openai:gpt-example --trials 3 --output results/
-rewind eval bench/ --tag smoke                                   # 5 quick tasks
-rewind eval bench/ --save-baseline bench/baseline.json           # remember today's numbers
-rewind eval bench/ --compare bench/baseline.json --fail-under 5  # exit 1 on a >5-point drop
+forkpoint eval bench/ --models claude-opus-5-5,openai:gpt-example --trials 3 --output results/
+forkpoint eval bench/ --tag smoke                                   # 5 quick tasks
+forkpoint eval bench/ --save-baseline bench/baseline.json           # remember today's numbers
+forkpoint eval bench/ --compare bench/baseline.json --fail-under 5  # exit 1 on a >5-point drop
 ```
 
 Every trial runs in its own sandbox copy and is **recorded**, so any failure can be
-inspected with `rewind show <run-id>` and replayed with `rewind replay <run-id>`. The report
+inspected with `forkpoint show <run-id>` and replayed with `forkpoint replay <run-id>`. The report
 lists the run id next to every failure.
 
 ## Task format
@@ -76,12 +76,12 @@ answer check that rejected "10.0." because of the full stop at the end of a sent
 
 ## CI
 
-`action/action.yml` is a reusable GitHub Action. It installs Rewind, runs the eval, writes
+`action/action.yml` is a reusable GitHub Action. It installs Forkpoint, runs the eval, writes
 the report to the job summary, posts or updates a PR comment, and fails the job when a model
 regresses against the baseline:
 
 ```yaml
-- uses: Venu005/rewind/action@main
+- uses: Venu005/forkpoint/action@main
   with:
     bench: bench
     tag: smoke

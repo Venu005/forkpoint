@@ -24,7 +24,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true">
             ⟲
           </span>{" "}
-          Rewind
+          Forkpoint
         </a>
         <nav>
           <a className={section === "runs" || section === "diff" ? "active" : ""} href="#/">

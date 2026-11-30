@@ -1,9 +1,9 @@
 {
-  "name": "rewind-viewer",
+  "name": "forkpoint-viewer",
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "Web viewer for Rewind runs (built into the Python package).",
+  "description": "Web viewer for Forkpoint runs (built into the Python package).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -4,16 +4,16 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
-from rewind.loop import RunConfig
-from rewind.mcp_server.server import build_server
-from rewind.models import ToolCall
-from rewind.policy import GuardedTools, Policy
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.record.recorder import run_recorded
-from rewind.record.redact import Redactor
-from rewind.record.store import RunStore
-from rewind.tools import ToolRegistry
-from rewind.tools.demo import DEMO_TOOLS
+from forkpoint.loop import RunConfig
+from forkpoint.mcp_server.server import build_server
+from forkpoint.models import ToolCall
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.demo import DEMO_TOOLS
 
 
 async def record(store: RunStore, expression: str, answer: str) -> str:
@@ -115,7 +115,7 @@ async def test_run_eval_only_with_allow_run(store_with_runs: tuple[RunStore, str
         calls.append((bench, models, task, tag, trials))
         if bench == "broken":
             raise ValueError("no eval tasks found")
-        return "## Rewind eval: bench"
+        return "## Forkpoint eval: bench"
 
     assert "run_eval" not in [
         t.name for t in await build_server(store, eval_runner=runner).list_tools()
@@ -125,7 +125,7 @@ async def test_run_eval_only_with_allow_run(store_with_runs: tuple[RunStore, str
     report = text(
         await server.call_tool("run_eval", {"bench": "bench", "tag": "smoke", "trials": 99})
     )
-    assert report == "## Rewind eval: bench"
+    assert report == "## Forkpoint eval: bench"
     assert calls[0] == ("bench", None, None, "smoke", 5)  # trials capped
     with pytest.raises(ToolError, match="no eval tasks found"):
         await server.call_tool("run_eval", {"bench": "broken"})
@@ -138,12 +138,12 @@ async def test_resources(store_with_runs: tuple[RunStore, str, str]) -> None:
     async def read(uri: str) -> str:
         return "".join(str(c.content) for c in await server.read_resource(uri))  # type: ignore[union-attr]
 
-    runs = json.loads(await read("rewind://runs"))
+    runs = json.loads(await read("forkpoint://runs"))
     assert {r["id"] for r in runs} >= {a}
-    assert json.loads(await read(f"rewind://runs/{a}"))["status"] == "completed"
-    lines = (await read(f"rewind://runs/{a}/events")).splitlines()
+    assert json.loads(await read(f"forkpoint://runs/{a}"))["status"] == "completed"
+    lines = (await read(f"forkpoint://runs/{a}/events")).splitlines()
     assert json.loads(lines[0])["type"] == "run.start"
     with pytest.raises(ResourceError, match="No run matches"):
-        await read("rewind://runs/nope")
+        await read("forkpoint://runs/nope")
     with pytest.raises(ResourceError, match="No run matches"):
-        await read("rewind://runs/nope/events")
+        await read("forkpoint://runs/nope/events")

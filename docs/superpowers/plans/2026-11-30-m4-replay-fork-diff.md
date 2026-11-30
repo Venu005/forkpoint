@@ -6,19 +6,19 @@
 
 **Architecture:** A `Cassette` is rebuilt from a run's events. `CassetteProvider` / `CassetteTools` feed the *real* agent loop with recorded responses and tool results, and check each request's fingerprint against the recording; a mismatch means the code now behaves differently. Fork uses the same classes with a "go live from step N" switch, plus a git snapshot of the workspace taken before every step so files can be restored.
 
-**Spec:** [../../specs/2026-11-30-rewind-design.md](../../specs/2026-11-30-rewind-design.md) §5.8; tasks M4.1–M4.9 in [../../tasks.md](../../tasks.md)
+**Spec:** [../../specs/2026-11-30-forkpoint-design.md](../../specs/2026-11-30-forkpoint-design.md) §5.8; tasks M4.1–M4.9 in [../../tasks.md](../../tasks.md)
 
 ## Global Constraints
 - Replay never calls a model and never executes a tool; tool results always come from the recording.
 - One fingerprint function (`fingerprint_request`) is shared by the recorder and the replayer, so they can't drift apart.
 - Fingerprints cover messages + tool specs + generation config, over the redacted form.
 - Replay is not recorded as a new run; fork is (with `parent_run_id` and `fork_step`).
-- Snapshots live in a separate bare git repo per run (`$REWIND_HOME/workspaces/<run-id>.git`), never touching the project's own `.git`.
+- Snapshots live in a separate bare git repo per run (`$FORKPOINT_HOME/workspaces/<run-id>.git`), never touching the project's own `.git`.
 
 ## Decisions on the original task list
 - **M4.3 frozen clock / seed:** not needed. Tools are never re-executed on replay, and current Claude models reject `temperature`, so there is nothing random left in the loop. The wall-clock budget is disabled during replay, and a run that originally stopped on `max_time` is matched against the point where its recording ends.
 - **M4.8 real-model fixtures:** no API keys on the dev machine yet. Fixtures are recorded through the real recorder with scripted providers and committed; real-model fixtures can be added with `scripts/record_fixtures.py --live` later. The self-test property (loop changes break replay) is the same.
-- **`rewind show --step N --files`:** shows the git diff of the workspace for that step.
+- **`forkpoint show --step N --files`:** shows the git diff of the workspace for that step.
 
 ## Review Focus
 1. A run that ended with a provider error → replay raises the same error at the same step and reports identical.

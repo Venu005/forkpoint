@@ -1,4 +1,4 @@
-"""Rewind tests itself with replay.
+"""Forkpoint tests itself with replay.
 
 Each file in tests/fixtures/runs/ is a run recorded through the real recorder. Replaying
 them strictly feeds the recorded responses through today's agent loop and checks every
@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from rewind.record.events import Event
-from rewind.replay.cassette import Cassette
-from rewind.replay.replayer import replay_events
+from forkpoint.record.events import Event
+from forkpoint.replay.cassette import Cassette
+from forkpoint.replay.replayer import replay_events
 
 FIXTURES = sorted((Path(__file__).parents[1] / "fixtures" / "runs").glob("*.jsonl"))
 

@@ -10,17 +10,17 @@ from pathlib import Path
 import pytest
 from mcp.types import CallToolResult, ImageContent, TextContent
 
-from rewind.errors import ConfigError
-from rewind.loop import RunConfig
-from rewind.models import ToolCall
-from rewind.policy import GuardedTools, Policy
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.record.recorder import run_recorded
-from rewind.record.redact import Redactor
-from rewind.record.store import RunStore
-from rewind.replay.replayer import replay_events
-from rewind.tools import ToolRegistry
-from rewind.tools.mcp import (
+from forkpoint.errors import ConfigError
+from forkpoint.loop import RunConfig
+from forkpoint.models import ToolCall
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.replay.replayer import replay_events
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.mcp import (
     MCPConnectionError,
     MCPServerConfig,
     MCPToolset,

@@ -1,0 +1,50 @@
+site_name: Forkpoint
+site_description: An agent harness with exact replay, fork-from-any-step and regression evals.
+repo_url: https://github.com/Venu005/forkpoint
+repo_name: Venu005/forkpoint
+edit_uri: edit/main/docs/
+copyright: MIT licensed
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      toggle: {icon: material/weather-sunny, name: Light mode}
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+exclude_docs: |
+  superpowers/
+
+nav:
+  - Home: index.md
+  - Guides:
+      - Replay, fork and diff: replay.md
+      - Evals and the benchmark: evals.md
+      - Context, project notes and MCP tools: context-and-mcp.md
+      - MCP server and OpenTelemetry: mcp-and-otel.md
+      - Web viewer: viewer.md
+  - Reference:
+      - Trace format: trace-format.md
+      - Design spec: specs/2026-11-30-forkpoint-design.md
+      - Roadmap and tasks: tasks.md
+      - Releasing: releasing.md

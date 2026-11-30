@@ -1,8 +1,8 @@
 import pytest
 
-from rewind.models import ToolCall
-from rewind.tools import ToolRegistry
-from rewind.tools.demo import DEMO_TOOLS, calculator, current_time
+from forkpoint.models import ToolCall
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.demo import DEMO_TOOLS, calculator, current_time
 
 
 @pytest.mark.parametrize(

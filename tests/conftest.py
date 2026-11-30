@@ -7,8 +7,8 @@ import pytest
 _REAL_ENV = dict(os.environ)
 
 _ENV_VARS = (
-    "REWIND_HOME",
-    "REWIND_DEFAULT_MODEL",
+    "FORKPOINT_HOME",
+    "FORKPOINT_DEFAULT_MODEL",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "OLLAMA_HOST",
@@ -16,12 +16,12 @@ _ENV_VARS = (
 
 
 @pytest.fixture(autouse=True)
-def rewind_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Isolate every test from the real ~/.rewind and the developer's API keys."""
+def forkpoint_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isolate every test from the real ~/.forkpoint and the developer's API keys."""
     for name in _ENV_VARS:
         monkeypatch.delenv(name, raising=False)
-    home = tmp_path / "rewind-home"
-    monkeypatch.setenv("REWIND_HOME", str(home))
+    home = tmp_path / "forkpoint-home"
+    monkeypatch.setenv("FORKPOINT_HOME", str(home))
     return home
 
 

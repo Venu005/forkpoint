@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 
-from rewind.errors import ProviderError
-from rewind.loop import LoopObserver, RunConfig, run_agent
-from rewind.models import (
+from forkpoint.errors import ProviderError
+from forkpoint.loop import LoopObserver, RunConfig, run_agent
+from forkpoint.models import (
     FinishReason,
     ProviderResponse,
     StopReason,
@@ -12,8 +12,8 @@ from rewind.models import (
     ToolResult,
     Usage,
 )
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.tools import ToolRegistry, tool
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.tools import ToolRegistry, tool
 
 CONFIG = RunConfig(model="claude-opus-5-5", max_steps=5)
 USAGE = Usage(input_tokens=1_000_000, output_tokens=0)  # $4 per call on opus 5.5

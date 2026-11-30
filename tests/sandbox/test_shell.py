@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from rewind.sandbox.shell import (
+from forkpoint.sandbox.shell import (
     DockerShell,
     LocalShell,
     SandboxError,

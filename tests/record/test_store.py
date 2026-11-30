@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from rewind.record.events import Event, EventType
-from rewind.record.store import SCHEMA_VERSION, RunNotFoundError, RunStore, new_run_id
+from forkpoint.record.events import Event, EventType
+from forkpoint.record.store import SCHEMA_VERSION, RunNotFoundError, RunStore, new_run_id
 
 
 @pytest.fixture

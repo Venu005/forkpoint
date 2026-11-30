@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from rewind.context.compaction import (
+from forkpoint.context.compaction import (
     COMPACTION_CALL,
     SUMMARY_SYSTEM,
     SUMMARY_TAG,
@@ -10,9 +10,9 @@ from rewind.context.compaction import (
     render_transcript,
     split_point,
 )
-from rewind.errors import ProviderError
-from rewind.loop import LoopObserver, RunConfig, run_agent
-from rewind.models import (
+from forkpoint.errors import ProviderError
+from forkpoint.loop import LoopObserver, RunConfig, run_agent
+from forkpoint.models import (
     FinishReason,
     GenerationConfig,
     Message,
@@ -24,16 +24,16 @@ from rewind.models import (
     ToolResult,
     Usage,
 )
-from rewind.policy import GuardedTools, Policy
-from rewind.providers.fake import FakeProvider, text_response
-from rewind.record.events import EventType
-from rewind.record.recorder import run_recorded
-from rewind.record.redact import Redactor
-from rewind.record.store import RunStore
-from rewind.replay.cassette import Cassette
-from rewind.replay.fork import ForkOverrides, plan_fork, run_fork
-from rewind.replay.replayer import replay_events
-from rewind.tools import ToolRegistry, tool
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.providers.fake import FakeProvider, text_response
+from forkpoint.record.events import EventType
+from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.replay.cassette import Cassette
+from forkpoint.replay.fork import ForkOverrides, plan_fork, run_fork
+from forkpoint.replay.replayer import replay_events
+from forkpoint.tools import ToolRegistry, tool
 
 THINKING = ProviderBlock(
     provider="anthropic", raw={"type": "thinking", "thinking": "", "signature": "s"}

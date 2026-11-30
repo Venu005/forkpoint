@@ -2,11 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from rewind.models import ToolCall, ToolResult
-from rewind.sandbox.shell import LocalShell
-from rewind.sandbox.workspace import Workspace
-from rewind.tools import ToolRegistry
-from rewind.tools.workspace import workspace_tools
+from forkpoint.models import ToolCall, ToolResult
+from forkpoint.sandbox.shell import LocalShell
+from forkpoint.sandbox.workspace import Workspace
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.workspace import workspace_tools
 
 
 @pytest.fixture

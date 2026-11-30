@@ -3,22 +3,22 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from rewind.evals.report import EvalReport, TaskInfo, TrialResult
-from rewind.loop import RunConfig
-from rewind.models import ToolCall
-from rewind.policy import GuardedTools, Policy
-from rewind.providers.fake import FakeProvider, text_response, tool_response
-from rewind.record.events import Event
-from rewind.record.recorder import run_recorded
-from rewind.record.redact import Redactor
-from rewind.record.store import RunStore
-from rewind.replay.cassette import Cassette
-from rewind.replay.fork import ForkOverrides, plan_fork, restore_workspace, run_fork
-from rewind.sandbox.shell import LocalShell
-from rewind.sandbox.workspace import prepare_workspace
-from rewind.tools import ToolRegistry
-from rewind.tools.workspace import workspace_tools
-from rewind.ui.api import create_app, run_view
+from forkpoint.evals.report import EvalReport, TaskInfo, TrialResult
+from forkpoint.loop import RunConfig
+from forkpoint.models import ToolCall
+from forkpoint.policy import GuardedTools, Policy
+from forkpoint.providers.fake import FakeProvider, text_response, tool_response
+from forkpoint.record.events import Event
+from forkpoint.record.recorder import run_recorded
+from forkpoint.record.redact import Redactor
+from forkpoint.record.store import RunStore
+from forkpoint.replay.cassette import Cassette
+from forkpoint.replay.fork import ForkOverrides, plan_fork, restore_workspace, run_fork
+from forkpoint.sandbox.shell import LocalShell
+from forkpoint.sandbox.workspace import prepare_workspace
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.workspace import workspace_tools
+from forkpoint.ui.api import create_app, run_view
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "runs"
 POLICY = Policy.from_yaml("default: allow\ntools:\n  run_shell: deny\n")
@@ -77,7 +77,7 @@ async def setup(tmp_path: Path) -> tuple[TestClient, RunStore, str, Path]:
     (evals / "broken.json").write_text("{not json")
     static = tmp_path / "static"
     static.mkdir()
-    (static / "index.html").write_text("<!doctype html><title>Rewind app</title>")
+    (static / "index.html").write_text("<!doctype html><title>Forkpoint app</title>")
     client = TestClient(create_app(store, evals_dir=evals, static_dir=static))
     return client, store, run_id, tmp_path
 
@@ -98,7 +98,7 @@ def test_run_view_shapes_steps() -> None:
     assert compacted["steps"][2]["request"]["reset"] is True
     errored = run_view(load("provider-error"))
     assert "Overloaded" in errored["steps"][1]["error"]
-    with pytest.raises(ValueError, match="not a Rewind run log"):
+    with pytest.raises(ValueError, match="not a Forkpoint run log"):
         run_view([])
 
 
@@ -168,7 +168,7 @@ async def test_evals_and_static(setup: tuple[TestClient, RunStore, str, Path]) -
     assert client.get("/api/evals/nope").status_code == 404
     assert client.get("/api/evals/..%2Fsecret").status_code == 404
 
-    assert "Rewind app" in client.get("/").text
+    assert "Forkpoint app" in client.get("/").text
     assert client.get("/../pyproject.toml").status_code == 404
 
 

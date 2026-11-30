@@ -2,9 +2,9 @@ from datetime import UTC, datetime
 
 from rich.console import Console
 
-from rewind.record.events import Event, EventType
-from rewind.record.store import RunSummary
-from rewind.record.view import render_run, runs_table
+from forkpoint.record.events import Event, EventType
+from forkpoint.record.store import RunSummary
+from forkpoint.record.view import render_run, runs_table
 
 
 def summary(**overrides: object) -> RunSummary:

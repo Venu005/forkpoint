@@ -5,8 +5,8 @@ import httpx2
 import pytest
 from anthropic.types.beta import BetaMessage
 
-from rewind.errors import ProviderError
-from rewind.models import (
+from forkpoint.errors import ProviderError
+from forkpoint.models import (
     FinishReason,
     GenerationConfig,
     Message,
@@ -16,7 +16,7 @@ from rewind.models import (
     ToolResult,
     ToolSpec,
 )
-from rewind.providers.anthropic import (
+from forkpoint.providers.anthropic import (
     FALLBACK_BETA,
     AnthropicProvider,
     from_anthropic_response,

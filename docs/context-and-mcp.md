@@ -2,7 +2,7 @@
 
 ## Compaction
 
-Long tasks eventually fill the model's context window. Before each step, Rewind estimates
+Long tasks eventually fill the model's context window. Before each step, Forkpoint estimates
 how big the next request will be: the real token count the provider reported for the last
 response, plus about 4 characters per token for the tool results added since. No extra API
 call is needed. When the estimate reaches the threshold, older turns are replaced by a
@@ -23,7 +23,7 @@ Current Claude models check edits to a conversation's history. A reasoning ("thi
 block sent back to the API is only valid if everything before it is byte-identical to when
 it was produced. On accounts created on or after 2026-08-31, breaking that rule is a
 **400 error**. Naive compaction (summarize old turns, keep recent turns as they are) breaks
-it. Rewind follows the documented safe pattern:
+it. Forkpoint follows the documented safe pattern:
 
 1. The **task** and a **summary of the older turns** become the first message.
 2. The kept turns follow **without their provider-specific blocks** (thinking), so no
@@ -32,7 +32,7 @@ it. Rewind follows the documented safe pattern:
 4. Compaction only happens **between steps**, never in the middle of a tool round, and the
    kept part always starts at an assistant turn.
 
-Anthropic also offers server-side compaction. Rewind does its own because it works for
+Anthropic also offers server-side compaction. Forkpoint does its own because it works for
 every provider and the summary call is recorded like everything else.
 
 ### Recording and replay
@@ -50,7 +50,7 @@ keeps this behaviour under CI.
 
 ## Project notes
 
-If the project has a `REWIND.md` (or, failing that, an `AGENTS.md`) at its root, its
+If the project has a `FORKPOINT.md` (or, failing that, an `AGENTS.md`) at its root, its
 contents are appended to the system prompt under `# Project notes`. Use it for standing
 instructions such as how to run the tests or code style rules. The notes become part of the
 recorded run config, so replay and fork see exactly what the original run saw.
@@ -58,7 +58,7 @@ recorded run config, so replay and fork see exactly what the original run saw.
 ## MCP servers
 
 ```bash
-rewind run "Summarize https://example.com" --mcp-config examples/mcp.json --policy examples/policy-mcp.yaml
+forkpoint run "Summarize https://example.com" --mcp-config examples/mcp.json --policy examples/policy-mcp.yaml
 ```
 
 `--mcp-config` takes the usual `mcpServers` JSON:
@@ -74,4 +74,4 @@ recorded results are used.
 
 **Security:** MCP servers run on your machine, **outside the sandbox**, with a minimal
 environment (no API keys) plus whatever `env` their config sets. Only add servers you trust.
-Server logs go to `$REWIND_HOME/logs/`, not your terminal.
+Server logs go to `$FORKPOINT_HOME/logs/`, not your terminal.

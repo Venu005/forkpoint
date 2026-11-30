@@ -4,23 +4,23 @@ import os
 
 import pytest
 
-from rewind.config import load_settings
-from rewind.loop import RunConfig, run_agent
-from rewind.models import StopReason
-from rewind.providers import create_provider, parse_model
-from rewind.tools import ToolRegistry
-from rewind.tools.demo import DEMO_TOOLS
+from forkpoint.config import load_settings
+from forkpoint.loop import RunConfig, run_agent
+from forkpoint.models import StopReason
+from forkpoint.providers import create_provider, parse_model
+from forkpoint.tools import ToolRegistry
+from forkpoint.tools.demo import DEMO_TOOLS
 
 pytestmark = pytest.mark.live
 
 CASES = [
     pytest.param("claude-opus-5-5", "ANTHROPIC_API_KEY", id="anthropic"),
     pytest.param(
-        os.environ.get("REWIND_LIVE_OPENAI_MODEL", "openai:gpt-5"), "OPENAI_API_KEY", id="openai"
+        os.environ.get("FORKPOINT_LIVE_OPENAI_MODEL", "openai:gpt-5"), "OPENAI_API_KEY", id="openai"
     ),
     pytest.param(
-        os.environ.get("REWIND_LIVE_OLLAMA_MODEL", "ollama:llama3.2"),
-        "REWIND_LIVE_OLLAMA",
+        os.environ.get("FORKPOINT_LIVE_OLLAMA_MODEL", "ollama:llama3.2"),
+        "FORKPOINT_LIVE_OLLAMA",
         id="ollama",
     ),
 ]
@@ -33,7 +33,7 @@ async def test_agent_uses_calculator(
     value = real_env.get(env_var)
     if not value:
         pytest.skip(f"{env_var} not set")
-    if env_var != "REWIND_LIVE_OLLAMA":
+    if env_var != "FORKPOINT_LIVE_OLLAMA":
         monkeypatch.setenv(env_var, value)
     config = RunConfig(model=model, max_steps=6, effort="low")
     settings = load_settings()
