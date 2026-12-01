@@ -38,6 +38,17 @@ exclude_docs: |
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - How it works:
+      - Overview: concepts/index.md
+      - The agent loop and providers: concepts/agent-loop.md
+      - Tools and MCP: concepts/tools-and-mcp.md
+      - "Safety: sandbox, policy, approvals": concepts/safety.md
+      - Recording and the event log: concepts/recording.md
+      - Replay, fork and diff: concepts/replay-fork-diff.md
+      - Context engineering: concepts/context-engineering.md
+      - Evals and the regression gate: concepts/evals.md
+      - Observability and the viewer: concepts/observability.md
+      - Design decisions and trade-offs: concepts/design-decisions.md
   - Guides:
       - Replay, fork and diff: replay.md
       - Evals and the benchmark: evals.md

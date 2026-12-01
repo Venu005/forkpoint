@@ -126,6 +126,7 @@ rank strong models. Harder tasks are on the [roadmap](docs/tasks.md).
 
 ## Documentation
 
+**[How it works](docs/concepts/index.md)**: architecture and concepts, with diagrams ·
 [Getting started](docs/getting-started.md) · [Replay, fork and diff](docs/replay.md) · [Evals](docs/evals.md) ·
 [Context, notes and MCP tools](docs/context-and-mcp.md) ·
 [MCP server and OpenTelemetry](docs/mcp-and-otel.md) · [Web viewer](docs/viewer.md) ·

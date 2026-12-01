@@ -36,3 +36,7 @@ uv run forkpoint run "The tests fail. Find and fix the bug." --repo examples/dem
 ```
 
 The [getting started guide](getting-started.md) walks through every feature step by step.
+
+**How it works:** the [concept pages](concepts/index.md) explain the architecture, with
+diagrams: the agent loop, safety layers, recording, replay and fork, context engineering,
+evals, observability, and the design trade-offs.
