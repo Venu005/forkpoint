@@ -85,11 +85,11 @@ Every file tool turns the model's path into a real one through **one** function:
 ```python
 def resolve(self, path: str) -> Path:
     if path.startswith("~"):
-        raise PathEscapeError(...)            # no home directories
+        raise PathEscapeError(...)  # no home directories
     candidate = self.root / path if relative else Path(path)
-    resolved = candidate.resolve()            # follows .. and symlinks FIRST
+    resolved = candidate.resolve()  # follows .. and symlinks FIRST
     if not resolved.is_relative_to(self.root):
-        raise PathEscapeError(...)            # then checks
+        raise PathEscapeError(...)  # then checks
     return resolved
 ```
 
