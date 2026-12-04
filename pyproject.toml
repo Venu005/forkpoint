@@ -41,7 +41,7 @@ forkpoint = "forkpoint.cli:main"
 Repository = "https://github.com/Venu005/forkpoint"
 
 [build-system]
-requires = ["uv_build>=0.9,<1"]
+requires = ["uv_build>=0.13.10,<1"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
